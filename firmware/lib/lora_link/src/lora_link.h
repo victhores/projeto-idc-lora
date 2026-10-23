@@ -39,6 +39,7 @@ class LoraLink {
     lp::MsgType type;
     uint8_t from;
     uint8_t to;
+    uint8_t id;   // numero de sequencia da RadioHead
     uint8_t len;  // tamanho do corpo, sem o byte de tipo
     uint8_t body[RH_SX126x_MAX_MESSAGE_LEN - 1];
     int16_t rssi;
@@ -52,7 +53,8 @@ class LoraLink {
   // Envia e espera o ACK (comandos, eventos). Retorna true se o destino confirmou.
   bool sendReliable(uint8_t to, lp::MsgType type, const uint8_t* body, uint8_t len);
 
-  // Envia sem ACK (telemetria periodica: se perder uma, a proxima chega em seguida).
+  // Envia sem retransmitir (telemetria periodica: se perder uma, a proxima chega em seguida).
+  // Retorna true se o destino confirmou.
   bool send(uint8_t to, lp::MsgType type, const uint8_t* body, uint8_t len);
 
   // Verifica se chegou mensagem. Se chegou, preenche `msg` (e ja respondeu o ACK, se pedido).

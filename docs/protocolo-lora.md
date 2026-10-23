@@ -55,7 +55,19 @@ Telemetria do nó 0x03, seq 1842, DI = 1,0,1,0, DO = 1,0, AI = 4950 mV e 120 mV,
 - Telemetria com atraso aleatório de ±20 %; CAD antes de transmitir.
 - ACK: espera de 1 s, até 3 retransmissões.
 
-## Enlace serial (gateway-radio ↔ Pi)
+## Enlace serial (gateway-radio ↔ Pi) — versão RadioHead
+
+115200 baud, quadros COBS terminados em 0x00. O primeiro byte diz o tipo do quadro.
+Implementação: `firmware/gateway-radio/src/main.cpp` e `gateway/lora-bridge/src/lora_bridge/serial_link.py`.
+
+| Quadro | Direção | Conteúdo |
+| --- | --- | --- |
+| `0x01` RX | rádio → Pi | `rssi` (int16 LE) · origem · destino · id RadioHead · tipo da msg · corpo |
+| `0x02` TX_RESULT | rádio → Pi | ref · ok (1 = destino confirmou) |
+| `0x03` READY | rádio → Pi | ok (0 = rádio não iniciou) |
+| `0x10` TX | Pi → rádio | ref · destino · confiável (1 = com retransmissão) · tipo da msg · corpo |
+
+## Enlace serial (gateway-radio ↔ Pi) — versão RadioLib (plano B)
 
 115200 baud, quadros COBS terminados em 0x00.
 

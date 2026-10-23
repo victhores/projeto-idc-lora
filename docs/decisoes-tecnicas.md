@@ -178,9 +178,12 @@ como plano B (`pio run -e heltec_v3_radiolib`).
   CubeCell, mas **não no ESP32-S3 nem no Heltec V3**, e há relato de falha de inicialização nessa placa
   no fórum da Heltec. Por isso há o teste de bancada `ping_a` / `ping_b`. Se ele falhar, voltamos para a
   versão RadioLib sem perder nada.
-- **Impacto no gateway:** o rádio do gateway também precisa usar a RadioHead (mesmo cabeçalho), senão
-  ele não entende os nós. A ponte em Python passa a receber `[origem][tipo][corpo]` em vez do pacote
-  antigo.
+- **Gateway migrado junto:** o rádio do gateway também usa a `lora_link` (endereço 0x00) e repassa ao Pi
+  quadros `[RSSI][origem][destino][id][tipo][corpo]`. A ponte em Python lê esse formato em
+  `serial_link.py`. O formato próprio antigo continua nos ambientes `heltec_v3_radiolib`.
+- **Telemetria também usa `sendtoWait`, sem retransmissão:** o filtro de duplicados da RadioHead compara o
+  id da mensagem, e só o `sendtoWait` gera um id novo a cada envio. Com `sendto` puro, telemetrias
+  seguidas teriam o mesmo id e seriam descartadas como repetidas.
 
 ## Pendências conhecidas
 
@@ -190,8 +193,7 @@ como plano B (`pio run -e heltec_v3_radiolib`).
 | Tensão do TCXO do Heltec V3 (1,8 V) | Conferir na placa; se o rádio não iniciar, testar 1,6 V | Victor |
 | JOIN / JOIN_ACCEPT e endereço salvo na NVS | Não implementado; endereço fixo 0x01 | Victor e Fábio |
 | Teste de bancada da RadioHead no Heltec V3 (`ping_a` / `ping_b`) | A fazer; decide se seguimos com a RadioHead | Victor |
-| Rádio do gateway usando RadioHead | A fazer | Fábio |
-| Fila de comandos com retransmissão (RF10) e tópico `cmd` | Retransmissão agora vem da RadioHead; falta a fila no gateway | Fábio |
+| Tópicos `cmd` e `cmd/ack` no lora-bridge (RF10) | Envio pronto (`send_to_node`); falta ligar ao MQTT | Fábio |
 | Leitura do mapa de hardware de cada nó | Fixo em 4 DI / 2 DO até o JOIN existir | Fábio |
 | Flows do Node-RED | Arquivo vazio | Bruno |
 | Gravação no InfluxDB e dashboards do Grafana | Não implementado | Lucas |

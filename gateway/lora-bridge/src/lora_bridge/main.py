@@ -1,10 +1,11 @@
 """Ponto de entrada do lora-bridge.
 
-Le quadros do radio do gateway pela serial, valida, converte para JSON e publica em MQTT.
+Le quadros do radio do gateway (RadioHead) pela serial, converte para JSON e publica em MQTT.
+Formato da serial em serial_link.py.
 Topicos em docs/topicos-mqtt.md. Configuracao por variaveis de ambiente (ver .env.example).
 
-Ainda falta (ver issues): fila de comandos com retransmissao (RF10), JOIN/JOIN_ACCEPT,
-cadastro persistente de nos.
+Ainda falta: assinar o topico cmd e publicar cmd/ack (RF10; a retransmissao ja e feita
+pela RadioHead), JOIN/JOIN_ACCEPT, cadastro persistente de nos.
 """
 
 from __future__ import annotations
@@ -12,7 +13,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import struct
 import threading
 import time
 from datetime import datetime, timezone
@@ -21,6 +21,7 @@ import paho.mqtt.client as mqtt
 import serial
 
 from . import protocol as p
+from . import serial_link as link
 from .network import Network
 
 log = logging.getLogger("lora_bridge")
@@ -32,7 +33,6 @@ MQTT_PORT = int(os.getenv("MQTT_PORT", "1883"))
 MQTT_USER = os.getenv("MQTT_USER")
 MQTT_PASSWORD = os.getenv("MQTT_PASSWORD")
 GATEWAY_ID = os.getenv("GATEWAY_ID", "gw1")
-NET_ID = int(os.getenv("NET_ID", "0x42"), 0)
 
 # Mapa de hardware padrao enquanto o JOIN nao informa (4 DI, 2 DO).
 DEFAULT_N_DI = 4
@@ -47,28 +47,19 @@ def node_id(addr: int) -> str:
     return f"{addr:02x}"
 
 
-def split_radio_frame(raw: bytes) -> tuple[int, float, bytes]:
-    """Separa o cabecalho do radio do gateway: rssi (int16), snr (int8 em 1/4 dB), pacote."""
-    if len(raw) < 3:
-        raise p.ProtocolError("quadro serial curto demais")
-    rssi, snr_q = struct.unpack_from("<hb", raw)
-    return rssi, snr_q / 4.0, raw[3:]
-
-
-def frame_to_message(frame: p.Frame, rssi: int, snr: float) -> dict:
+def rx_to_message(rx: link.RxMessage) -> dict:
     msg: dict = {
-        "node": node_id(frame.src),
-        "seq": frame.seq,
-        "type": frame.type.name.lower(),
-        "rssi": rssi,
-        "snr": snr,
+        "node": node_id(rx.src),
+        "seq": rx.seq,
+        "type": rx.type.name.lower(),
+        "rssi": rx.rssi,
         "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
-    if frame.type == p.MsgType.TELEMETRY:
-        t = p.decode_telemetry(frame.payload, DEFAULT_N_DI, DEFAULT_N_DO)
+    if rx.type == p.MsgType.TELEMETRY:
+        t = p.decode_telemetry(rx.body, DEFAULT_N_DI, DEFAULT_N_DO)
         msg.update(di=t.di, do=t.do, ai_mv=t.ai_mv, uptime_s=t.uptime_s)
     else:
-        msg["payload_hex"] = frame.payload.hex()
+        msg["payload_hex"] = rx.body.hex()
     return msg
 
 
@@ -80,27 +71,46 @@ class Bridge:
             self.mqttc.username_pw_set(MQTT_USER, MQTT_PASSWORD)
         self.mqttc.will_set(topic("gateway", "status"), json.dumps({"online": False}), qos=1, retain=True)
         self.ser: serial.Serial | None = None
+        self._tx_ref = 0
 
     def publish(self, t: str, payload: dict, retain: bool = False) -> None:
         self.mqttc.publish(t, json.dumps(payload), qos=1, retain=retain)
 
     def handle_serial_frame(self, encoded: bytes) -> None:
         try:
-            rssi, snr, packet = split_radio_frame(p.cobs_decode(encoded))
-            frame = p.decode(packet)
+            item = link.parse_frame(p.cobs_decode(encoded))
         except p.ProtocolError as exc:
             log.warning("Quadro descartado: %s", exc)
             return
-        if frame.net_id != NET_ID:
-            return  # outra rede no mesmo canal
-        duplicate, came_online = self.net.on_packet(frame.src, frame.seq, rssi, snr)
+        if isinstance(item, link.Ready):
+            log.info("Radio do gateway %s", "pronto" if item.ok else "FALHOU ao iniciar")
+            return
+        if isinstance(item, link.TxResult):
+            log.info("Envio %d: %s", item.ref, "confirmado" if item.ok else "sem ACK")
+            # TODO (RF10): publicar em idc/<gw>/node/<id>/cmd/ack
+            return
+        try:
+            message = rx_to_message(item)
+        except p.ProtocolError as exc:
+            log.warning("Payload invalido do no %s: %s", node_id(item.src), exc)
+            return
+        duplicate, came_online = self.net.on_packet(item.src, item.seq, item.rssi, 0.0)
         if duplicate:
             return
-        nid = node_id(frame.src)
+        nid = node_id(item.src)
         if came_online:
             self.publish(topic("node", nid, "status"), {"online": True}, retain=True)
-        kind = "diag" if frame.type == p.MsgType.DIAG else "telemetry"
-        self.publish(topic("node", nid, kind), frame_to_message(frame, rssi, snr))
+        kind = "diag" if item.type == p.MsgType.DIAG else "telemetry"
+        self.publish(topic("node", nid, kind), message)
+
+    def send_to_node(self, dst: int, msg_type: p.MsgType, body: bytes, reliable: bool = True) -> int:
+        """Pede ao radio do gateway que envie uma mensagem. Retorna a referencia do envio."""
+        if self.ser is None:
+            raise RuntimeError("serial fechada")
+        self._tx_ref = (self._tx_ref + 1) & 0xFF
+        frame = link.build_tx(self._tx_ref, dst, msg_type, body, reliable)
+        self.ser.write(p.cobs_encode(frame) + b"\x00")
+        return self._tx_ref
 
     def offline_watchdog(self) -> None:
         while True:

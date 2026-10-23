@@ -39,21 +39,28 @@ bool LoraLink::sendReliable(uint8_t to, lp::MsgType type, const uint8_t* body, u
 }
 
 bool LoraLink::send(uint8_t to, lp::MsgType type, const uint8_t* body, uint8_t len) {
+  // Tambem passa pelo sendtoWait, mas sem retransmissao. Motivos:
+  //  - o RHReliableDatagram do outro lado confirma toda mensagem enderecada a ele de qualquer jeito;
+  //  - o filtro de duplicados da RadioHead compara o id da mensagem; usando sempre o sendtoWait,
+  //    todo envio ganha um id novo e nenhuma telemetria e descartada por engano.
   if (!buildFrame(type, body, len)) return false;
-  if (!manager_.sendto(tx_, txLen_, to)) return false;
-  return manager_.waitPacketSent();
+  manager_.setRetries(0);
+  const bool ok = manager_.sendtoWait(tx_, txLen_, to);
+  manager_.setRetries(cfg_.retries);
+  return ok;
 }
 
 bool LoraLink::poll(Message& msg) {
   if (!manager_.available()) return false;
   uint8_t buf[RH_SX126x_MAX_MESSAGE_LEN];
   uint8_t len = sizeof(buf);
-  uint8_t from, to;
-  if (!manager_.recvfromAck(buf, &len, &from, &to)) return false;
+  uint8_t from, to, id;
+  if (!manager_.recvfromAck(buf, &len, &from, &to, &id)) return false;
   if (len < 1) return false;
   msg.type = static_cast<lp::MsgType>(buf[0]);
   msg.from = from;
   msg.to = to;
+  msg.id = id;
   msg.len = len - 1;
   memcpy(msg.body, &buf[1], msg.len);
   msg.rssi = driver_.lastRssi();
