@@ -1,0 +1,17 @@
+{
+  "_comentario": "Cadastro de nos e tags (RF11/RF12). Exemplo; a interface do Node-RED edita este arquivo.",
+  "nodes": {
+    "03": {
+      "nome": "Bancada 1",
+      "descricao": "No de teste na bancada do laboratorio",
+      "habilitado": true,
+      "periodo_s": 10,
+      "tags": {
+        "di0": {"nome": "Motor ligado", "tipo": "bool"},
+        "di1": {"nome": "Porta aberta", "tipo": "bool"},
+        "do0": {"nome": "Sinaleiro", "tipo": "bool", "escrita": true},
+        "ai0": {"nome": "Nivel do tanque", "unidade": "%", "escala": {"mv_min": 0, "mv_max": 10000, "min": 0, "max": 100}}
+      }
+    }
+  }
+}

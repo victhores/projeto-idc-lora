@@ -1,0 +1,58 @@
+# Servicos do gateway no Raspberry Pi 4. Subir com: docker compose up -d
+# O lora-bridge roda fora do Docker (systemd), por causa do acesso a serial USB.
+
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/passwd:/mosquitto/config/passwd
+      - mosquitto-data:/mosquitto/data
+
+  node-red:
+    image: nodered/node-red:4.0
+    restart: unless-stopped
+    ports:
+      - "1880:1880"
+    volumes:
+      - node-red-data:/data
+      - ../cloud/node-red:/data/projeto:rw
+    environment:
+      - TZ=America/Sao_Paulo
+    depends_on:
+      - mosquitto
+
+  # Banco de dados (bonus) - responsavel: Lucas
+  influxdb:
+    image: influxdb:2.7
+    restart: unless-stopped
+    ports:
+      - "8086:8086"
+    env_file: .env
+    environment:
+      - DOCKER_INFLUXDB_INIT_MODE=setup
+      - DOCKER_INFLUXDB_INIT_ORG=idc
+      - DOCKER_INFLUXDB_INIT_BUCKET=telemetria
+      - DOCKER_INFLUXDB_INIT_RETENTION=30d
+    volumes:
+      - influxdb-data:/var/lib/influxdb2
+
+  grafana:
+    image: grafana/grafana-oss:11.2.0
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ../cloud/grafana:/etc/grafana/provisioning/dashboards/projeto:ro
+    depends_on:
+      - influxdb
+
+volumes:
+  mosquitto-data:
+  node-red-data:
+  influxdb-data:
+  grafana-data:
