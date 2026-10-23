@@ -1,0 +1,7 @@
+{
+  "name": "lora_link",
+  "version": "0.1.0",
+  "description": "Enlace LoRa do projeto sobre a RadioHead (RH_SX126x + RHReliableDatagram): enderecos, ACK, retransmissao e descarte de duplicados.",
+  "frameworks": "arduino",
+  "platforms": "espressif32"
+}

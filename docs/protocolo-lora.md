@@ -1,5 +1,11 @@
 # Protocolo LoRa
 
+> **Atualização 23/10/2026:** o nó passou a usar a biblioteca RadioHead (`firmware/lib/lora_link`).
+> No ar, o pacote agora é o da RadioHead: cabeçalho de 4 bytes (destino, origem, id, flags) +
+> payload. O payload começa com 1 byte de **tipo** seguido do corpo da tabela "Tipos" abaixo.
+> Endereçamento, ACK, retransmissão, duplicados e CRC ficam com a RadioHead e o rádio.
+> O formato próprio descrito a seguir continua valendo para a versão alternativa (`heltec_v3_radiolib`).
+
 Implementação: `firmware/lib/lora_protocol` (C++) e `gateway/lora-bridge/src/lora_bridge/protocol.py`
 (Python). Os dois têm o mesmo vetor de teste; se mudar um, mude o outro e rode os testes.
 

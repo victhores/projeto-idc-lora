@@ -1,0 +1,61 @@
+#include "lora_link.h"
+
+#include <string.h>
+
+LoraLink::LoraLink(const Config& cfg, uint8_t myAddress)
+    : cfg_(cfg),
+      driver_(cfg.pinNss, cfg.pinDio1, cfg.pinBusy, cfg.pinReset),
+      manager_(driver_, myAddress) {}
+
+bool LoraLink::begin() {
+  // Ordem importante no SX1262 com TCXO: o radio so calibra depois que o TCXO esta ligado.
+  // Por isso, se o primeiro init falhar, liga o TCXO e tenta de novo.
+  bool ok = manager_.init();
+  if (cfg_.tcxoVolts > 0) {
+    driver_.setTCXO(cfg_.tcxoVolts, 100);
+    if (!ok) ok = manager_.init();
+  }
+  if (!ok) return false;
+
+  driver_.setFrequency(cfg_.freqMhz);
+  driver_.setTxPower(cfg_.txPowerDbm);
+  // Modulacao: padrao da RadioHead = 125 kHz, CR 4/5, SF7 (igual a versao RadioLib)
+  manager_.setRetries(cfg_.retries);
+  manager_.setTimeout(cfg_.ackTimeoutMs);
+  return true;
+}
+
+bool LoraLink::buildFrame(lp::MsgType type, const uint8_t* body, uint8_t len) {
+  if (len + 1 > sizeof(tx_)) return false;
+  tx_[0] = static_cast<uint8_t>(type);
+  if (len) memcpy(&tx_[1], body, len);
+  txLen_ = len + 1;
+  return true;
+}
+
+bool LoraLink::sendReliable(uint8_t to, lp::MsgType type, const uint8_t* body, uint8_t len) {
+  if (!buildFrame(type, body, len)) return false;
+  return manager_.sendtoWait(tx_, txLen_, to);
+}
+
+bool LoraLink::send(uint8_t to, lp::MsgType type, const uint8_t* body, uint8_t len) {
+  if (!buildFrame(type, body, len)) return false;
+  if (!manager_.sendto(tx_, txLen_, to)) return false;
+  return manager_.waitPacketSent();
+}
+
+bool LoraLink::poll(Message& msg) {
+  if (!manager_.available()) return false;
+  uint8_t buf[RH_SX126x_MAX_MESSAGE_LEN];
+  uint8_t len = sizeof(buf);
+  uint8_t from, to;
+  if (!manager_.recvfromAck(buf, &len, &from, &to)) return false;
+  if (len < 1) return false;
+  msg.type = static_cast<lp::MsgType>(buf[0]);
+  msg.from = from;
+  msg.to = to;
+  msg.len = len - 1;
+  memcpy(msg.body, &buf[1], msg.len);
+  msg.rssi = driver_.lastRssi();
+  return true;
+}
