@@ -19,6 +19,11 @@
 class LoraLink {
  public:
   struct Config {
+    // Construtor explicito: o compilador do ESP32 (C++11) nao aceita {a, b, c, d}
+    // em struct com valores padrao nos membros.
+    Config(uint8_t nss, uint8_t dio1, uint8_t busy, uint8_t reset)
+        : pinNss(nss), pinDio1(dio1), pinBusy(busy), pinReset(reset) {}
+
     uint8_t pinNss;
     uint8_t pinDio1;
     uint8_t pinBusy;

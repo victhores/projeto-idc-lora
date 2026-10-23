@@ -26,7 +26,7 @@ bool LoraLink::begin() {
 }
 
 bool LoraLink::buildFrame(lp::MsgType type, const uint8_t* body, uint8_t len) {
-  if (len + 1 > sizeof(tx_)) return false;
+  if (static_cast<size_t>(len) + 1 > sizeof(tx_)) return false;
   tx_[0] = static_cast<uint8_t>(type);
   if (len) memcpy(&tx_[1], body, len);
   txLen_ = len + 1;
