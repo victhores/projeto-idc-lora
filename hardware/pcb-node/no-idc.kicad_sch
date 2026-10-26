@@ -9192,8 +9192,8 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "292688fe-8c9d-5c1c-94b3-ccbc3531cf61")
-    (property "Reference" "#FLG03"
+    (uuid "cb8a9954-a20d-528b-a61e-b38482dd3316")
+    (property "Reference" "#FLG04"
       (at 273.05 149.86 0)
       (effects
         (font
@@ -9230,12 +9230,12 @@
       )
     )
     (pin "1"
-      (uuid "8bac948e-44e1-5800-8913-c017c7512b33")
+      (uuid "aced88a2-5cae-571f-8171-1e396894436d")
     )
     (instances
       (project "no-idc"
         (path "/6f1c2a7e-3b7d-4c55-9a51-2f3d0c1b9e10"
-          (reference "#FLG03")
+          (reference "#FLG04")
           (unit 1)
         )
       )
@@ -9250,9 +9250,9 @@
       (width 0)
       (type default)
     )
-    (uuid "49930603-3fcc-5c48-9fa1-2ee0a22c5a6b")
+    (uuid "0e7bfb7d-2f92-52e2-aecc-3098bd4f2bb4")
   )
-  (label "+5V"
+  (label "+5V_HELTEC"
     (at 273.05 160.02 270)
     (fields_autoplaced)
     (effects
@@ -9261,7 +9261,7 @@
       )
       (justify right)
     )
-    (uuid "9fd4e204-66d1-5317-b074-41a3712175f6")
+    (uuid "bfb33cdf-b2bb-5011-aadc-29ee1ebfd459")
   )
   (symbol
     (lib_id "power:PWR_FLAG")
@@ -9270,8 +9270,8 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "cb8a9954-a20d-528b-a61e-b38482dd3316")
-    (property "Reference" "#FLG04"
+    (uuid "3f4728b1-3dbc-5d93-8798-6d534a4d85e1")
+    (property "Reference" "#FLG05"
       (at 293.37 149.86 0)
       (effects
         (font
@@ -9308,12 +9308,12 @@
       )
     )
     (pin "1"
-      (uuid "aced88a2-5cae-571f-8171-1e396894436d")
+      (uuid "8850cdd1-f5f6-5073-9e0a-9efbeee8f5ee")
     )
     (instances
       (project "no-idc"
         (path "/6f1c2a7e-3b7d-4c55-9a51-2f3d0c1b9e10"
-          (reference "#FLG04")
+          (reference "#FLG05")
           (unit 1)
         )
       )
@@ -9328,9 +9328,9 @@
       (width 0)
       (type default)
     )
-    (uuid "0e7bfb7d-2f92-52e2-aecc-3098bd4f2bb4")
+    (uuid "ae606877-a67e-538d-82b4-df695a648faf")
   )
-  (label "+5V_HELTEC"
+  (label "+3V3"
     (at 293.37 160.02 270)
     (fields_autoplaced)
     (effects
@@ -9339,7 +9339,7 @@
       )
       (justify right)
     )
-    (uuid "bfb33cdf-b2bb-5011-aadc-29ee1ebfd459")
+    (uuid "ed51a994-f67b-5df8-9729-76464f2f6e0c")
   )
   (symbol
     (lib_id "power:PWR_FLAG")
@@ -9348,8 +9348,8 @@
     (in_bom no)
     (on_board yes)
     (dnp no)
-    (uuid "3f4728b1-3dbc-5d93-8798-6d534a4d85e1")
-    (property "Reference" "#FLG05"
+    (uuid "55055dc4-1632-513c-bfac-88d44aa6e6ed")
+    (property "Reference" "#FLG06"
       (at 313.69 149.86 0)
       (effects
         (font
@@ -9386,12 +9386,12 @@
       )
     )
     (pin "1"
-      (uuid "8850cdd1-f5f6-5073-9e0a-9efbeee8f5ee")
+      (uuid "f634bc22-6a56-5e48-8f5e-67db6e76b8e2")
     )
     (instances
       (project "no-idc"
         (path "/6f1c2a7e-3b7d-4c55-9a51-2f3d0c1b9e10"
-          (reference "#FLG05")
+          (reference "#FLG06")
           (unit 1)
         )
       )
@@ -9406,88 +9406,10 @@
       (width 0)
       (type default)
     )
-    (uuid "ae606877-a67e-538d-82b4-df695a648faf")
-  )
-  (label "+3V3"
-    (at 313.69 160.02 270)
-    (fields_autoplaced)
-    (effects
-      (font
-        (size 1.27 1.27)
-      )
-      (justify right)
-    )
-    (uuid "ed51a994-f67b-5df8-9729-76464f2f6e0c")
-  )
-  (symbol
-    (lib_id "power:PWR_FLAG")
-    (at 334.01 157.48 0)
-    (unit 1)
-    (in_bom no)
-    (on_board yes)
-    (dnp no)
-    (uuid "55055dc4-1632-513c-bfac-88d44aa6e6ed")
-    (property "Reference" "#FLG06"
-      (at 334.01 149.86 0)
-      (effects
-        (font
-          (size 1.27 1.27)
-        )
-        hide
-      )
-    )
-    (property "Value" "PWR_FLAG"
-      (at 334.01 165.1 0)
-      (effects
-        (font
-          (size 1.27 1.27)
-        )
-        hide
-      )
-    )
-    (property "Footprint" ""
-      (at 334.01 157.48 0)
-      (effects
-        (font
-          (size 1.27 1.27)
-        )
-        hide
-      )
-    )
-    (property "Datasheet" "~"
-      (at 334.01 157.48 0)
-      (effects
-        (font
-          (size 1.27 1.27)
-        )
-        hide
-      )
-    )
-    (pin "1"
-      (uuid "f634bc22-6a56-5e48-8f5e-67db6e76b8e2")
-    )
-    (instances
-      (project "no-idc"
-        (path "/6f1c2a7e-3b7d-4c55-9a51-2f3d0c1b9e10"
-          (reference "#FLG06")
-          (unit 1)
-        )
-      )
-    )
-  )
-  (wire
-    (pts
-      (xy 334.01 157.48)
-      (xy 334.01 160.02)
-    )
-    (stroke
-      (width 0)
-      (type default)
-    )
     (uuid "ff9762ce-1056-57a2-a60e-b37895e1fa79")
   )
   (label "VIN_RAW"
-    (at 334.01 160.02 270)
+    (at 313.69 160.02 270)
     (fields_autoplaced)
     (effects
       (font
@@ -22923,13 +22845,64 @@
   )
   (symbol
     (lib_id "Mechanical:MountingHole")
-    (at 354.33 157.48 0)
+    (at 334.01 157.48 0)
     (unit 1)
     (in_bom yes)
     (on_board yes)
     (dnp no)
     (uuid "ecab9dde-5b37-5d30-ade8-150478d8917c")
     (property "Reference" "H1"
+      (at 334.01 149.86 0)
+      (effects
+        (font
+          (size 1.27 1.27)
+        )
+      )
+    )
+    (property "Value" "M3"
+      (at 334.01 165.1 0)
+      (effects
+        (font
+          (size 1.27 1.27)
+        )
+      )
+    )
+    (property "Footprint" "MountingHole:MountingHole_3.2mm_M3"
+      (at 334.01 157.48 0)
+      (effects
+        (font
+          (size 1.27 1.27)
+        )
+        hide
+      )
+    )
+    (property "Datasheet" "~"
+      (at 334.01 157.48 0)
+      (effects
+        (font
+          (size 1.27 1.27)
+        )
+        hide
+      )
+    )
+    (instances
+      (project "no-idc"
+        (path "/6f1c2a7e-3b7d-4c55-9a51-2f3d0c1b9e10"
+          (reference "H1")
+          (unit 1)
+        )
+      )
+    )
+  )
+  (symbol
+    (lib_id "Mechanical:MountingHole")
+    (at 354.33 157.48 0)
+    (unit 1)
+    (in_bom yes)
+    (on_board yes)
+    (dnp no)
+    (uuid "ed32435d-de08-5407-9c13-2133951e7b76")
+    (property "Reference" "H2"
       (at 354.33 149.86 0)
       (effects
         (font
@@ -22966,7 +22939,7 @@
     (instances
       (project "no-idc"
         (path "/6f1c2a7e-3b7d-4c55-9a51-2f3d0c1b9e10"
-          (reference "H1")
+          (reference "H2")
           (unit 1)
         )
       )
@@ -22979,8 +22952,8 @@
     (in_bom yes)
     (on_board yes)
     (dnp no)
-    (uuid "ed32435d-de08-5407-9c13-2133951e7b76")
-    (property "Reference" "H2"
+    (uuid "77edf9df-06ae-529f-b31a-1ec108cc0f8c")
+    (property "Reference" "H3"
       (at 374.65 149.86 0)
       (effects
         (font
@@ -23017,7 +22990,7 @@
     (instances
       (project "no-idc"
         (path "/6f1c2a7e-3b7d-4c55-9a51-2f3d0c1b9e10"
-          (reference "H2")
+          (reference "H3")
           (unit 1)
         )
       )
@@ -23030,8 +23003,8 @@
     (in_bom yes)
     (on_board yes)
     (dnp no)
-    (uuid "77edf9df-06ae-529f-b31a-1ec108cc0f8c")
-    (property "Reference" "H3"
+    (uuid "bc3cf6b3-c383-5d81-8b63-5dbdcdf712eb")
+    (property "Reference" "H4"
       (at 394.97 149.86 0)
       (effects
         (font
@@ -23058,57 +23031,6 @@
     )
     (property "Datasheet" "~"
       (at 394.97 157.48 0)
-      (effects
-        (font
-          (size 1.27 1.27)
-        )
-        hide
-      )
-    )
-    (instances
-      (project "no-idc"
-        (path "/6f1c2a7e-3b7d-4c55-9a51-2f3d0c1b9e10"
-          (reference "H3")
-          (unit 1)
-        )
-      )
-    )
-  )
-  (symbol
-    (lib_id "Mechanical:MountingHole")
-    (at 415.29 157.48 0)
-    (unit 1)
-    (in_bom yes)
-    (on_board yes)
-    (dnp no)
-    (uuid "bc3cf6b3-c383-5d81-8b63-5dbdcdf712eb")
-    (property "Reference" "H4"
-      (at 415.29 149.86 0)
-      (effects
-        (font
-          (size 1.27 1.27)
-        )
-      )
-    )
-    (property "Value" "M3"
-      (at 415.29 165.1 0)
-      (effects
-        (font
-          (size 1.27 1.27)
-        )
-      )
-    )
-    (property "Footprint" "MountingHole:MountingHole_3.2mm_M3"
-      (at 415.29 157.48 0)
-      (effects
-        (font
-          (size 1.27 1.27)
-        )
-        hide
-      )
-    )
-    (property "Datasheet" "~"
-      (at 415.29 157.48 0)
       (effects
         (font
           (size 1.27 1.27)
