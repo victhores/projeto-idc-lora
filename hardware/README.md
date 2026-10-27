@@ -11,6 +11,7 @@ Responsavel: Victor. Ferramenta: KiCad 8.
 
 Marco critico: PCI enviada para fabricacao ate 05/11/2026.
 
-Blocos previstos (ver especificacao v2): fonte 24 V -> 5 V com protecao, 4 entradas digitais
-isoladas por optoacoplador, 2 saidas digitais, 2 entradas analogicas 0-10 V com ADS1115,
-footprint para saida analogica (MCP4725) e RS-485 (opcional).
+Levantamento completo (blocos, pinos, BOM, proximos passos): [`pcb-node/README.md`](pcb-node/README.md).
+Resumo: fonte 24 V -> 5 V chaveada com protecao, 4 entradas digitais isoladas por PC817,
+2 saidas a rele com jumper PNP/NPN/contato seco, 2 entradas analogicas 0-10 V com ADS1115,
+footprints para saida analogica (MCP4725) e RS-485 (fase 2).
