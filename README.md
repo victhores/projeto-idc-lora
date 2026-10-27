@@ -37,7 +37,7 @@ Campo ──fios──> Nó LoRa32 (PCB) ──LoRa 915 MHz──> LoRa32 rádio
 ## Como rodar
 
 **Firmware** (VS Code + extensão PlatformIO): abrir `firmware/node` ou `firmware/gateway-radio`
-como projeto e usar Build/Upload. Testes do protocolo no PC: `pio test -d firmware/node -e native`.
+como projeto e usar Build/Upload. Passo a passo do nó: [`docs/guia-firmware-no.md`](docs/guia-firmware-no.md). Testes do protocolo no PC: `pio test -d firmware/node -e native`.
 
 **Gateway** (no Raspberry Pi):
 
