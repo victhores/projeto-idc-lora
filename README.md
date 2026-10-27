@@ -25,7 +25,7 @@ Campo ──fios──> Nó LoRa32 (PCB) ──LoRa 915 MHz──> LoRa32 rádio
 
 | Pasta | Conteúdo |
 | --- | --- |
-| `docs/` | Requisitos, arquitetura, protocolo LoRa, tópicos MQTT, testes e evidências |
+| `docs/` | Requisitos, arquitetura, [decisões técnicas](docs/decisoes-tecnicas.md), protocolo LoRa, tópicos MQTT, testes e evidências |
 | `firmware/lib/lora_protocol/` | Biblioteca C++ do protocolo (pacote, CRC, COBS), usada pelo nó e pelo rádio do gateway |
 | `firmware/node/` | Projeto PlatformIO do nó |
 | `firmware/gateway-radio/` | Projeto PlatformIO do LoRa32 do gateway (ponte rádio ↔ serial) |
