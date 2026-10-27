@@ -1,21 +1,22 @@
-// Firmware do no: esqueleto inicial.
-// Ja envia telemetria periodica por LoRa no formato do protocolo.
+// Firmware do no - versao principal, com a biblioteca RadioHead (lib lora_link).
+// Envia telemetria periodica sem ACK e recebe comandos do gateway com ACK automatico.
 // Proximos modulos (ver docs/arquitetura.md): io, analog, config, diag, display, ota.
 
 #include <Arduino.h>
-#include <RadioLib.h>
-#include <SPI.h>
 
 #include "board_pins.h"
+#include "lora_link.h"
 #include "lora_protocol.h"
-#include "lora_radio_params.h"
 #include "node_config.h"
 
-static SPIClass loraSpi(FSPI);
-static SX1262 radio = new Module(PIN_LORA_NSS, PIN_LORA_DIO1, PIN_LORA_RST, PIN_LORA_BUSY, loraSpi);
+#ifndef NODE_ADDRESS
+#define NODE_ADDRESS 0x01  // TODO: atribuido pelo gateway no JOIN e salvo na NVS
+#endif
 
-static uint8_t nodeAddr = 0x01;  // TODO: atribuido pelo gateway no JOIN e salvo na NVS
-static uint16_t txSeq = 0;
+static LoraLink::Config radioCfg{PIN_LORA_NSS, PIN_LORA_DIO1, PIN_LORA_BUSY, PIN_LORA_RST};
+static LoraLink radio(radioCfg, NODE_ADDRESS);
+
+static uint8_t doBits = 0;
 static uint32_t nextTxMs = 0;
 
 static uint32_t nextPeriodMs() {
@@ -31,50 +32,61 @@ static uint8_t readDigitalInputs() {
   return bits;
 }
 
+static void writeDigitalOutputs() {
+  for (size_t i = 0; i < sizeof(PIN_DO) / sizeof(PIN_DO[0]); ++i) {
+    digitalWrite(PIN_DO[i], (doBits >> i) & 1);
+  }
+}
+
 static void sendTelemetry() {
-  lp::Frame f;
-  f.net_id = NET_ID;
-  f.type = lp::MsgType::Telemetry;
-  f.src = nodeAddr;
-  f.dst = lp::ADDR_GATEWAY;
-  f.seq = txSeq++;
-
   const int16_t ai_mv[2] = {0, 0};  // TODO: modulo analog (ADS1115)
-  f.len = lp::encode_telemetry(readDigitalInputs(), 0, ai_mv, 2, millis() / 1000, f.payload,
-                               sizeof(f.payload));
+  uint8_t body[16];
+  const size_t n = lp::encode_telemetry(readDigitalInputs(), doBits, ai_mv, 2, millis() / 1000,
+                                        body, sizeof(body));
+  const bool ok = radio.send(lp::ADDR_GATEWAY, lp::MsgType::Telemetry, body, n);
+  Serial.printf("TX telemetria %s\n", ok ? "ok" : "falhou");
+}
 
-  uint8_t buf[lp::MAX_FRAME];
-  const size_t n = lp::encode(f, buf, sizeof(buf));
-  const int state = radio.transmit(buf, n);
-  Serial.printf("TX seq=%u len=%u state=%d\n", f.seq, (unsigned)n, state);
+// CMD_WRITE: id do comando (2), canal (1), valor (2). O ACK de enlace ja foi enviado
+// pela RadioHead; aqui so aplicamos o comando.
+static void handleCommand(const LoraLink::Message& msg) {
+  if (msg.type != lp::MsgType::CmdWrite || msg.len < 5) return;
+  const uint8_t channel = msg.body[2];
+  const uint16_t value = lp::get_u16(&msg.body[3]);
+  if (channel < sizeof(PIN_DO) / sizeof(PIN_DO[0])) {
+    doBits = value ? (doBits | (1 << channel)) : (doBits & ~(1 << channel));
+    writeDigitalOutputs();
+    Serial.printf("CMD DO%u = %u (de 0x%02x, RSSI %d)\n", channel, value, msg.from, msg.rssi);
+  }
 }
 
 void setup() {
   Serial.begin(115200);
   pinMode(PIN_LED, OUTPUT);
   for (int pin : PIN_DI) pinMode(pin, INPUT);
+  for (int pin : PIN_DO) pinMode(pin, OUTPUT);
+  writeDigitalOutputs();
   randomSeed(esp_random());
 
-  loraSpi.begin(PIN_LORA_SCK, PIN_LORA_MISO, PIN_LORA_MOSI, PIN_LORA_NSS);
-  const int state = radio.begin(LORA_FREQ_MHZ, LORA_BW_KHZ, LORA_SF, LORA_CR, LORA_SYNC_WORD,
-                                LORA_TX_DBM, LORA_PREAMBLE, LORA_TCXO_V);
-  if (state != RADIOLIB_ERR_NONE) {
-    Serial.printf("Falha ao iniciar o radio: %d\n", state);
+  if (!radio.begin()) {
+    Serial.println("Falha ao iniciar o radio (RadioHead)");
     while (true) {
       digitalWrite(PIN_LED, !digitalRead(PIN_LED));
       delay(200);
     }
   }
-  Serial.println("No pronto");
+  Serial.printf("No 0x%02x pronto\n", NODE_ADDRESS);
   nextTxMs = millis() + 1000;
 }
 
 void loop() {
+  LoraLink::Message msg;
+  if (radio.poll(msg)) handleCommand(msg);
+
   if ((int32_t)(millis() - nextTxMs) >= 0) {
     digitalWrite(PIN_LED, HIGH);
     sendTelemetry();
     digitalWrite(PIN_LED, LOW);
     nextTxMs = millis() + nextPeriodMs();
   }
-  // TODO: receber comandos do gateway (CMD_WRITE / CMD_CONFIG) e responder com ACK
 }

@@ -22,7 +22,12 @@ jobs:
           python-version: "3.12"
       - run: pip install platformio
       - name: Compilar
-        run: pio run -d firmware/${{ matrix.project }}
+        run: |
+          if [ "${{ matrix.project }}" = "node" ]; then
+            pio run -d firmware/node -e heltec_v3 -e heltec_v3_radiolib -e ping_a
+          else
+            pio run -d firmware/gateway-radio -e heltec_v3 -e heltec_v3_radiolib
+          fi
       - name: Testes do protocolo (PC)
         if: matrix.project == 'node'
         run: pio test -d firmware/node -e native

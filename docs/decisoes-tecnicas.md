@@ -11,7 +11,7 @@ professor costuma perguntar "por que não X?".
 | 1 | Monorepo | Um repositório por parte | Um só lugar para versionar contratos e mostrar a contribuição de todos |
 | 2 | LoRa ponto a ponto com protocolo próprio | LoRaWAN / The Things Network | Precisamos de comandos rápidos do gateway para o nó; LoRaWAN classe A não entrega isso |
 | 3 | Pacote binário compacto | JSON pelo rádio | Cada byte custa tempo no ar; em JSON o pacote ficaria mais de 4 vezes maior |
-| 4 | Biblioteca do protocolo sem Arduino, espelhada em Python | Código do protocolo dentro de cada firmware | Testável no PC e garante que nó e gateway falam o mesmo formato |
+| 4 | Biblioteca do protocolo sem Arduino, espelhada em Python (substituída pela RadioHead, ver 13) | Código do protocolo dentro de cada firmware | Testável no PC e garante que nó e gateway falam o mesmo formato |
 | 5 | LoRa32 como rádio do gateway, ligado ao Pi por USB | Módulo LoRa no SPI do Pi (HAT) | Mesma placa dos nós, sem driver de rádio no Linux |
 | 6 | Enquadramento COBS na serial | Texto por linha ou SLIP | Binário seguro com 1 byte de custo e ressincronização simples |
 | 7 | Ponte em Python (systemd) | Lógica dentro do Node-RED | Lógica de rede testável; Node-RED fica só com interface |
@@ -161,6 +161,30 @@ Mosquitto, Node-RED, InfluxDB e Grafana sobem com `docker compose up -d`.
 - **CODEOWNERS:** cada pasta tem um dono que é chamado automaticamente para revisar.
 - **Template de PR:** pede "como foi testado" e "evidências", que vão direto para a apresentação.
 
+## 13. Troca para a RadioHead (23/10/2026)
+
+O nó passou a usar a biblioteca **RadioHead** (`RH_SX126x` + `RHReliableDatagram`), na lib nova
+`firmware/lib/lora_link`. A implementação própria (`lora_protocol` + RadioLib) continua no repositório
+como plano B (`pio run -e heltec_v3_radiolib`).
+
+- **Por quê:** é mais fácil de justificar no relatório usar uma biblioteca consolidada do que manter
+  endereçamento, ACK e retransmissão escritos à mão. A RadioHead é usada há mais de 10 anos e entrega
+  isso pronto em `sendtoWait()` / `recvfromAck()`.
+- **O que a RadioHead faz:** cabeçalho de 4 bytes (destino, origem, id, flags), ACK automático,
+  retransmissão com timeout, descarte de repetidas. O CRC fica com o próprio rádio.
+- **O que continua nosso:** só o conteúdo. O primeiro byte do payload é o tipo da mensagem e o resto segue
+  a tabela "Tipos" de `docs/protocolo-lora.md`.
+- **Risco:** o driver `RH_SX126x` da RadioHead foi testado pelo autor em módulos NiceRF, Ra-01SC e
+  CubeCell, mas **não no ESP32-S3 nem no Heltec V3**, e há relato de falha de inicialização nessa placa
+  no fórum da Heltec. Por isso há o teste de bancada `ping_a` / `ping_b`. Se ele falhar, voltamos para a
+  versão RadioLib sem perder nada.
+- **Gateway migrado junto:** o rádio do gateway também usa a `lora_link` (endereço 0x00) e repassa ao Pi
+  quadros `[RSSI][origem][destino][id][tipo][corpo]`. A ponte em Python lê esse formato em
+  `serial_link.py`. O formato próprio antigo continua nos ambientes `heltec_v3_radiolib`.
+- **Telemetria também usa `sendtoWait`, sem retransmissão:** o filtro de duplicados da RadioHead compara o
+  id da mensagem, e só o `sendtoWait` gera um id novo a cada envio. Com `sendto` puro, telemetrias
+  seguidas teriam o mesmo id e seriam descartadas como repetidas.
+
 ## Pendências conhecidas
 
 | Item | Situação | Responsável |
@@ -168,7 +192,8 @@ Mosquitto, Node-RED, InfluxDB e Grafana sobem com `docker compose up -d`.
 | Pinos de DI, DO e I²C em `board_pins.h` | Provisórios até o esquemático fechar | Victor |
 | Tensão do TCXO do Heltec V3 (1,8 V) | Conferir na placa; se o rádio não iniciar, testar 1,6 V | Victor |
 | JOIN / JOIN_ACCEPT e endereço salvo na NVS | Não implementado; endereço fixo 0x01 | Victor e Fábio |
-| Fila de comandos com retransmissão (RF10) e tópico `cmd` | Não implementado | Fábio |
+| Teste de bancada da RadioHead no Heltec V3 (`ping_a` / `ping_b`) | A fazer; decide se seguimos com a RadioHead | Victor |
+| Tópicos `cmd` e `cmd/ack` no lora-bridge (RF10) | Envio pronto (`send_to_node`); falta ligar ao MQTT | Fábio |
 | Leitura do mapa de hardware de cada nó | Fixo em 4 DI / 2 DO até o JOIN existir | Fábio |
 | Flows do Node-RED | Arquivo vazio | Bruno |
 | Gravação no InfluxDB e dashboards do Grafana | Não implementado | Lucas |
