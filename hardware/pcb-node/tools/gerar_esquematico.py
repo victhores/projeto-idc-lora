@@ -427,7 +427,7 @@ def main():
             stub = 2.54
             ex, ey = round(x + dx * stub, 2), round(y + dy * stub, 2)
             items.append(wire(x, y, ex, ey, k2))
-            if net in POWER_NETS and not is_power_flag:
+            if net in POWER_NETS:
                 plib = POWER_NETS[net]
                 if plib not in lib_symbols:
                     lib_symbols[plib] = flat_symbol(plib)
