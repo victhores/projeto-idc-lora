@@ -11,8 +11,23 @@ bool LoraLink::begin() {
   if (!manager_.init()) return false;
 
   // O init() da RadioHead liga o TCXO em 3,3 V e calibra antes disso. Aqui o TCXO vai para a
-  // tensao da placa (5 ms de partida) e o radio e recalibrado com ele ligado.
-  if (cfg_.tcxoVolts > 0 && !driver_.configureTcxo(cfg_.tcxoVolts, 5000)) return false;
+  // tensao da placa (10 ms de partida) e o radio e recalibrado com ele ligado. Se o radio
+  // acusar que o TCXO nao partiu, tenta as outras tensoes que o SX1262 oferece.
+  if (cfg_.tcxoVolts > 0) {
+    const float tentativas[] = {cfg_.tcxoVolts, 1.8f, 1.6f, 1.7f, 2.2f, 2.4f, 2.7f, 3.0f, 3.3f};
+    for (float v : tentativas) {
+      if (driver_.configureTcxo(v, 10000)) {
+        tcxoInUse_ = v;
+        break;
+      }
+    }
+    if (tcxoInUse_ > 0) {
+      Serial.printf("lora_link: TCXO ok em %.1f V\n", tcxoInUse_);
+    } else {
+      Serial.printf("lora_link: TCXO nao partiu em nenhuma tensao (erros 0x%04x)\n",
+                    driver_.deviceErrors());
+    }
+  }
 
   driver_.setFrequency(cfg_.freqMhz);  // tambem refaz a calibracao de imagem da faixa
   driver_.setTxPower(cfg_.txPowerDbm);

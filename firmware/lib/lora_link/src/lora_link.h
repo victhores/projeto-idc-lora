@@ -38,12 +38,17 @@ class Sx1262Heltec : public RH_SX126x {
   }
 
   // Chamar depois do init(). volts: tensao do TCXO; startupUs: tempo de partida.
+  // Retorna false se o radio acusar que o TCXO nao partiu (erro XOSC_START, bit 5).
   bool configureTcxo(float volts, uint32_t startupUs) {
     setModeIdle();
+    clearDeviceErrors();  // o init() da RadioHead pode ter deixado o erro marcado
     bool ok = setTCXO(volts, startupUs);
     ok = calibrate(RH_SX126x_CALIBRATE_ALL) && ok;
-    return ok;
+    delay(10);
+    return ok && !(deviceErrors() & kErrXoscStart);
   }
+
+  static constexpr uint16_t kErrXoscStart = 0x0020;
 
   bool available() override {
     service();
@@ -144,6 +149,7 @@ class LoraLink {
   uint8_t address() { return manager_.thisAddress(); }
   int16_t lastRssi() { return driver_.lastRssi(); }
   uint16_t deviceErrors() { return driver_.deviceErrors(); }
+  float tcxoVolts() const { return tcxoInUse_; }  // tensao em uso (0 = nenhuma partiu)
   uint32_t retransmissions() { return manager_.retransmissions(); }
 
  private:
@@ -154,4 +160,5 @@ class LoraLink {
   RHReliableDatagram manager_;
   uint8_t tx_[RH_SX126x_MAX_MESSAGE_LEN];
   uint8_t txLen_ = 0;
+  float tcxoInUse_ = 0;
 };
