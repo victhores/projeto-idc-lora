@@ -8,16 +8,13 @@ LoraLink::LoraLink(const Config& cfg, uint8_t myAddress)
       manager_(driver_, myAddress) {}
 
 bool LoraLink::begin() {
-  // Ordem importante no SX1262 com TCXO: o radio so calibra depois que o TCXO esta ligado.
-  // Por isso, se o primeiro init falhar, liga o TCXO e tenta de novo.
-  bool ok = manager_.init();
-  if (cfg_.tcxoVolts > 0) {
-    driver_.setTCXO(cfg_.tcxoVolts, 100);
-    if (!ok) ok = manager_.init();
-  }
-  if (!ok) return false;
+  if (!manager_.init()) return false;
 
-  driver_.setFrequency(cfg_.freqMhz);
+  // O init() da RadioHead liga o TCXO em 3,3 V e calibra antes disso. Aqui o TCXO vai para a
+  // tensao da placa (5 ms de partida) e o radio e recalibrado com ele ligado.
+  if (cfg_.tcxoVolts > 0 && !driver_.configureTcxo(cfg_.tcxoVolts, 5000)) return false;
+
+  driver_.setFrequency(cfg_.freqMhz);  // tambem refaz a calibracao de imagem da faixa
   driver_.setTxPower(cfg_.txPowerDbm);
   // Modulacao: padrao da RadioHead = 125 kHz, CR 4/5, SF7 (igual a versao RadioLib)
   manager_.setRetries(cfg_.retries);

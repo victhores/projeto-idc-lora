@@ -16,6 +16,42 @@
 
 #include "lora_protocol.h"  // so o enum MsgType e os helpers de payload
 
+// Driver SX1262 da RadioHead com dois ajustes para o Heltec V3:
+//  - espera o pino BUSY por ate 100 ms (a RadioHead desiste em 10 ms e manda o comando assim
+//    mesmo; o radio ignora comando recebido ocupado e aparece "waitUntilNotBusy TIMEOUT");
+//  - liga o TCXO com a tensao certa e recalibra o radio com ele ligado. O init() da RadioHead
+//    calibra antes de ligar o TCXO e usa 3,3 V com 100 us de partida, o que deixa a frequencia
+//    fora e os pacotes chegam com erro de CRC.
+class Sx1262Heltec : public RH_SX126x {
+ public:
+  Sx1262Heltec(uint8_t nss, uint8_t dio1, uint8_t busy, uint8_t reset)
+      : RH_SX126x(nss, dio1, busy, reset), busyPin_(busy) {}
+
+  // Chamar depois do init(). volts: tensao do TCXO; startupUs: tempo de partida.
+  bool configureTcxo(float volts, uint32_t startupUs) {
+    setModeIdle();
+    bool ok = setTCXO(volts, startupUs);
+    ok = calibrate(RH_SX126x_CALIBRATE_ALL) && ok;
+    return ok;
+  }
+
+ protected:
+  bool waitUntilNotBusy() override {
+    const uint32_t start = millis();
+    while (digitalRead(busyPin_)) {
+      if (millis() - start > 100) {
+        Serial.println("ERRO: SX1262 ocupado por mais de 100 ms");
+        return false;
+      }
+      delayMicroseconds(100);
+    }
+    return true;
+  }
+
+ private:
+  uint8_t busyPin_;
+};
+
 class LoraLink {
  public:
   struct Config {
@@ -69,7 +105,7 @@ class LoraLink {
   bool buildFrame(lp::MsgType type, const uint8_t* body, uint8_t len);
 
   Config cfg_;
-  RH_SX126x driver_;
+  Sx1262Heltec driver_;
   RHReliableDatagram manager_;
   uint8_t tx_[RH_SX126x_MAX_MESSAGE_LEN];
   uint8_t txLen_ = 0;
