@@ -25,7 +25,8 @@ void setup() {
     Serial.println("FALHA: radio nao iniciou. Testar tcxoVolts = 1.6 ou 0 em LoraLink::Config.");
     while (true) delay(1000);
   }
-  Serial.printf("Radio ok, endereco %d\n", PING_ADDRESS);
+  Serial.printf("Radio ok, endereco %d, erros do radio 0x%04x (0 = nenhum)\n", PING_ADDRESS,
+                radio.deviceErrors());
 }
 
 void loop() {
