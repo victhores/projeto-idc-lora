@@ -1,0 +1,116 @@
+# Guia do dashboard (Node-RED + FlowFuse Dashboard 2.0)
+
+Para quem vai montar as telas (Bruno). O banco e a gravação já estão prontos; este guia mostra o que
+já existe, como rodar e o que falta fazer em cada requisito. Detalhes do banco em
+[`banco-de-dados.md`](banco-de-dados.md).
+
+## O que já está pronto
+
+- **Node-RED com tudo instalado.** O serviço `node-red` do compose usa uma imagem própria
+  ([`cloud/node-red/Dockerfile`](../cloud/node-red/Dockerfile)) com `@flowfuse/node-red-dashboard` e
+  `node-red-contrib-postgresql`. Nada para instalar na paleta.
+- **Flows versionados.** O Node-RED usa [`cloud/node-red/flows.json`](../cloud/node-red/flows.json)
+  como arquivo de flows. Cada *Deploy* grava direto no repositório; é só fazer commit.
+- **Conexão com o banco sem senha no flow.** O nó de configuração *Banco do projeto (variáveis PG\*)*
+  lê host, usuário e senha das variáveis de ambiente que o compose passa.
+- **Telas de exemplo** na aba *Banco – exemplo (Lucas)*, todas lendo o PostgreSQL:
+
+| Página | O que mostra | Requisito |
+| --- | --- | --- |
+| Visão geral | tabela com estado de cada nó (online, último contato, RSSI, tempo ligado) e diagnóstico de 24 h | RF13, RF17 |
+| Nó | escolha do nó; valores atuais de cada canal com nome e unidade; gráfico das analógicas na última hora | RF11, RF16 |
+| Cadastro | formulário para renomear canal (nome, unidade, descrição) e lista dos canais | RF12 |
+
+O exemplo é ponto de partida: pode mudar layout, textos, cores e reorganizar à vontade.
+
+## Como rodar
+
+```bash
+cd gateway
+cp .env.example .env                 # só na primeira vez; preencher as senhas
+docker compose up -d                 # Mosquitto, Node-RED, PostgreSQL, db-writer
+```
+
+| Endereço | O que é |
+| --- | --- |
+| http://localhost:1880 | editor do Node-RED |
+| http://localhost:1880/dashboard | o dashboard |
+
+Sem hardware, gere dados com o simulador (em outro terminal):
+
+```bash
+cd gateway/simulador
+python3 -m venv .venv && .venv/bin/pip install "paho-mqtt>=2.0"   # só na primeira vez
+set -a; source ../.env; set +a
+.venv/bin/python simular_nos.py --nos 03,04
+```
+
+> Se você também tiver o Node-RED instalado no computador (`node-red` pelo npm), feche-o antes:
+> os dois usam a porta 1880 e o navegador pode abrir o errado.
+
+## Como o exemplo funciona
+
+Todas as telas que leem o banco seguem o mesmo padrão:
+
+```
+[inject a cada N s] → [function: parâmetros] → [postgresql: SELECT ... WHERE no_id = $1] → [function: formatar] → [ui-table / ui-chart]
+```
+
+- **Parâmetros:** a function coloca os valores em `msg.params` (`$1`, `$2`…). Nunca monte SQL juntando
+  texto com o que o usuário digitou.
+- **Resultado:** o nó `postgresql` devolve as linhas em `msg.payload` (lista de objetos, um por linha).
+- **Tabela:** `ui-table` com *Action = replace* mostra a lista inteira a cada atualização.
+- **Gráfico:** `ui-chart` recebe uma lista de pontos `{x: <ms>, y: <valor>, serie: <nome>}` com
+  *Action = replace*; as propriedades x, y e série estão configuradas como *key*.
+- **Nó escolhido:** o dropdown grava o nó em `flow.no_selecionado`; as outras consultas leem dali.
+- **Horário:** o banco devolve UTC; a function de formatação converte com
+  `toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })`.
+- **Erros do banco** (permissão, consulta errada) caem no nó *catch* e aparecem como aviso no dashboard.
+
+## O que consultar para cada tela
+
+| Precisa de | Consulta |
+| --- | --- |
+| Lista de nós | `SELECT id, nome FROM no ORDER BY id` |
+| Estado de cada nó | `SELECT * FROM v_estado_no` |
+| Canais de um nó (nome, unidade, valor atual) | `SELECT * FROM v_estado_canal WHERE no_id = $1` |
+| Histórico de um nó | `SELECT ts, nome, valor, unidade FROM v_leitura WHERE no_id = $1 AND ts > now() - interval '1 hour'` |
+| Saídas que podem ser comandadas | `SELECT canal, nome FROM canal WHERE no_id = $1 AND escrita` |
+| Diagnóstico | `SELECT * FROM v_diagnostico_no` |
+| Editar cadastro | `UPDATE canal SET nome = $4 ... WHERE gateway_id = $1 AND no_id = $2 AND canal = $3` |
+
+Precisa de algo que não está aqui? Peça ao Lucas uma view nova em vez de escrever um SQL grande no
+flow: fica testada no banco e documentada.
+
+## Banco ou MQTT?
+
+| Use o banco para | Use o MQTT para |
+| --- | --- |
+| histórico, gráficos de tendência | valor que acabou de mudar (RNF01: até 2 s) |
+| cadastro: nomes, unidades, escalas | enviar comando (`cmd`) e receber a confirmação (`cmd/ack`) |
+| diagnóstico de períodos (24 h) | alarme instantâneo de nó offline (`status` retido) |
+
+As telas de exemplo atualizam a cada 5 s pelo banco. Se a meta de 2 s for medida (teste V07), ligue
+também um `mqtt in` em `idc/+/node/+/telemetry` para atualizar os valores na hora. Usuário MQTT:
+`nodered` (senha no `passwd` do Mosquitto; digite no nó de configuração do broker; ela fica em
+`flows_cred.json`, que não vai para o git).
+
+## O que falta (parte do Bruno)
+
+| Requisito | Situação | Próximo passo |
+| --- | --- | --- |
+| RF11 painel por nó gerado pelo cadastro | exemplo pronto (página Nó) | ajustar visual; ex.: indicadores em vez de tabela |
+| RF12 editar nome, descrição e unidade | exemplo pronto (página Cadastro) | trocar campos de texto por listas de nó e canal |
+| RF13 estado, RSSI e último contato | exemplo pronto (Visão geral) | destacar offline (cor) e, se preciso, MQTT ao vivo |
+| RF14 escrever saídas com confirmação | **a fazer** | `ui-switch` → `mqtt out` em `idc/gw1/node/<id>/cmd` com `{"id", "canal", "valor"}`; confirmar ao receber `cmd/ack`. Depende do Fábio publicar `cmd/ack` |
+| RF16 gráfico de tendência | exemplo pronto (página Nó, 1 h) | escolher período (1 h, 24 h) e canais |
+| RF17 diagnósticos | exemplo pronto (24 h) | incluir comandos sem ACK quando o RF14 existir |
+| RNF01 / V07 latência até 2 s | a medir | se o banco não bastar, MQTT ao vivo |
+
+## Regras combinadas
+
+- **O banco é do Lucas; as telas são do Bruno.** O Node-RED só lê o banco e edita o cadastro; quem grava
+  telemetria e status é o db-writer.
+- **Nada de senha no flow.** Banco por variáveis de ambiente; MQTT pelo `flows_cred.json` (fora do git).
+- **Mudança de view ou tabela** que as telas usam é combinada entre os dois antes.
+- **Commit do `flows.json`** a cada tela que funcionar, com print em `docs/evidencias/`.

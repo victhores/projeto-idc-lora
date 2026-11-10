@@ -7,7 +7,7 @@ LoRa32). O gateway publica tudo em MQTT, e o Node-RED faz a supervisão.
 
 ```
 Campo ──fios──> Nó LoRa32 (PCB) ──LoRa 915 MHz──> LoRa32 rádio ──USB──> lora-bridge ──MQTT──> Mosquitto ──> Node-RED
-                                                                                                    └──> InfluxDB / Grafana
+                                                                                                    └──> db-writer ──> PostgreSQL ──> Node-RED (FlowFuse Dashboard)
 ```
 
 **Entrega e apresentação:** 04/12/2026. **Marco crítico:** PCI enviada para fabricação até 05/11/2026.
@@ -19,7 +19,7 @@ Campo ──fios──> Nó LoRa32 (PCB) ──LoRa 915 MHz──> LoRa32 rádio
 | Victor ([@victhores](https://github.com/victhores)) | Hardware, PCI e firmware do nó | `hardware/`, `firmware/node/` |
 | Fábio ([@fmandrade-cmd](https://github.com/fmandrade-cmd)) | Protocolo LoRa e gateway | `firmware/lib/`, `firmware/gateway-radio/`, `gateway/` |
 | Bruno ([@shioheii](https://github.com/shioheii)) | Nuvem e interface (Node-RED) | `cloud/node-red/`, `docs/` |
-| Lucas | Banco de dados e histórico (bônus) | serviços do banco em `gateway/docker-compose.yml`, `cloud/grafana/` |
+| Lucas | Banco de dados e histórico (bônus) | `gateway/db/`, `gateway/db-writer/`, `gateway/simulador/` |
 
 ## Estrutura
 
@@ -30,8 +30,8 @@ Campo ──fios──> Nó LoRa32 (PCB) ──LoRa 915 MHz──> LoRa32 rádio
 | `firmware/node/` | Projeto PlatformIO do nó |
 | `firmware/gateway-radio/` | Projeto PlatformIO do LoRa32 do gateway (ponte rádio ↔ serial) |
 | `gateway/lora-bridge/` | Serviço Python no Pi: serial ↔ MQTT, duplicados, nós offline |
-| `gateway/` | Docker Compose (Mosquitto, Node-RED, InfluxDB, Grafana) e serviço systemd |
-| `cloud/` | Flows do Node-RED, cadastro de tags e dashboards do Grafana |
+| `gateway/` | Docker Compose (Mosquitto, Node-RED, PostgreSQL), `db-writer`, schema do banco (`db/`) e serviço systemd |
+| `cloud/` | Flows do Node-RED (FlowFuse Dashboard) e exemplos de telas lendo do banco |
 | `hardware/` | KiCad da PCI, memória de cálculo, arquivos de fabricação e encapsulamento 3D |
 
 ## Como rodar
@@ -44,7 +44,8 @@ como projeto e usar Build/Upload. Passo a passo do nó: [`docs/guia-firmware-no.
 ```bash
 cd gateway
 cp .env.example .env            # preencher senhas
-docker compose up -d            # Mosquitto, Node-RED, InfluxDB, Grafana
+docker compose up -d            # Mosquitto, Node-RED, PostgreSQL, db-writer
+# dashboard: http://<pi>:1880/dashboard   editor: http://<pi>:1880
 cd lora-bridge
 python3 -m venv .venv && .venv/bin/pip install -e .
 sudo cp ../systemd/lora-bridge.service /etc/systemd/system/
@@ -53,7 +54,10 @@ sudo systemctl enable --now lora-bridge
 
 Ver o tráfego: `mosquitto_sub -h <pi> -u <usuario> -P <senha> -t 'idc/#' -v`.
 
-**Testes do gateway:** `pip install -e "gateway/lora-bridge[dev]" && pytest gateway/lora-bridge`.
+**Testes do gateway:** `pip install -e "gateway/lora-bridge[dev]" && pytest gateway/lora-bridge`
+(o mesmo para `gateway/db-writer`).
+
+**Sem hardware:** `gateway/simulador/simular_nos.py` publica no MQTT as mesmas mensagens do lora-bridge. Banco: [`docs/banco-de-dados.md`](docs/banco-de-dados.md); telas: [`docs/guia-dashboard.md`](docs/guia-dashboard.md).
 
 ## Como contribuir
 
