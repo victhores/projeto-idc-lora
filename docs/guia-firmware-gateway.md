@@ -1,5 +1,10 @@
 # Guia do firmware do gateway
 
+> **Obsoleto (10/11/2026):** este guia descreve o rádio "burro" com COBS e a ponte em Python (`lora-bridge`),
+> que foram apagados. Agora o Heltec do gateway (`firmware/no-gateway`, ambiente `gateway`) faz a lógica de rede
+> e manda JSON por linha na USB, e o Node-RED no Pi publica no MQTT. Ver [`arquitetura.md`](arquitetura.md) e
+> [`protocolo-lora.md`](protocolo-lora.md). Fica aqui só como histórico do planejamento.
+
 Passo a passo para o Fábio construir o gateway, desde clonar o repositório até a versão final.
 O gateway tem duas peças de software:
 

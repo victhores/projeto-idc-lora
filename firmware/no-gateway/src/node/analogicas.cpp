@@ -92,6 +92,7 @@ void analogicasProcessar() {
       int32_t mv;
       if (!ads.lerMilivolts(mv)) { falha("erro de I2C ao ler"); return; }
       if (mv < 0) mv = 0;                       // ruído perto de 0 V
+      mv = lroundf(mv * AI_FATOR[canal]);       // mV no pino do ADS -> mV no borne (0..10 V)
       if (mv > AI_MAX_MV) mv = AI_MAX_MV;       // nunca colide com AI_ERRO
 
       soma[canal] += mv;

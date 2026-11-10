@@ -9624,9 +9624,27 @@
     )
     (uuid "2ef2567b-53f9-5a13-9730-624743e747df")
   )
-  (no_connect
-    (at 227.33 67.31)
-    (uuid "bf50c967-ee97-5ee5-b167-2204bd68eef6")
+  (wire
+    (pts
+      (xy 227.33 67.31)
+      (xy 224.79 67.31)
+    )
+    (stroke
+      (width 0)
+      (type default)
+    )
+    (uuid "423e9e15-198b-5ec1-8020-2db5d9d019f6")
+  )
+  (label "DI4_LOG"
+    (at 224.79 67.31 180)
+    (fields_autoplaced)
+    (effects
+      (font
+        (size 1.27 1.27)
+      )
+      (justify right)
+    )
+    (uuid "8300bd6c-d744-59a9-b5d7-98e0731fb281")
   )
   (text "Ve"
     (at 234.61 69.85 0)
@@ -9638,9 +9656,27 @@
     )
     (uuid "fe78024c-0c2b-5951-a824-030a0701f8ed")
   )
-  (no_connect
-    (at 227.33 69.85)
-    (uuid "8171e0a3-c7e0-5b86-bbaf-b0f87e2a63f8")
+  (wire
+    (pts
+      (xy 227.33 69.85)
+      (xy 224.79 69.85)
+    )
+    (stroke
+      (width 0)
+      (type default)
+    )
+    (uuid "e71982dc-dbf6-5858-b5c4-0392e6309384")
+  )
+  (label "DI3_LOG"
+    (at 224.79 69.85 180)
+    (fields_autoplaced)
+    (effects
+      (font
+        (size 1.27 1.27)
+      )
+      (justify right)
+    )
+    (uuid "acf57e8e-d1bc-5ba7-b3e8-29ff41bf236a")
   )
   (text "GPIO44/RX"
     (at 234.61 72.39 0)
@@ -9663,7 +9699,7 @@
     )
     (uuid "0675fffe-7670-5562-b9dd-9d5fa851ffaf")
   )
-  (label "DO1_CTL"
+  (label "DI1_LOG"
     (at 224.79 72.39 180)
     (fields_autoplaced)
     (effects
@@ -9695,7 +9731,7 @@
     )
     (uuid "a55bbde5-9e2a-583b-8223-9d058d9cf490")
   )
-  (label "DO2_CTL"
+  (label "DI2_LOG"
     (at 224.79 74.93 180)
     (fields_autoplaced)
     (effects
@@ -10254,7 +10290,7 @@
     )
     (uuid "34f2ac16-7ebb-5ca6-a1c8-b7418501465e")
   )
-  (label "DI1_LOG"
+  (label "DO1_CTL"
     (at 271.78 77.47 180)
     (fields_autoplaced)
     (effects
@@ -10286,7 +10322,7 @@
     )
     (uuid "bed14b3a-430c-5b7b-b3bb-ea487417fa4d")
   )
-  (label "DI2_LOG"
+  (label "DO2_CTL"
     (at 271.78 80.01 180)
     (fields_autoplaced)
     (effects
@@ -10307,27 +10343,9 @@
     )
     (uuid "8f73fec6-9745-5c09-b509-261084850c53")
   )
-  (wire
-    (pts
-      (xy 274.32 82.55)
-      (xy 271.78 82.55)
-    )
-    (stroke
-      (width 0)
-      (type default)
-    )
-    (uuid "d18d4518-4824-5f66-aac0-9b7a526f253a")
-  )
-  (label "DI3_LOG"
-    (at 271.78 82.55 180)
-    (fields_autoplaced)
-    (effects
-      (font
-        (size 1.27 1.27)
-      )
-      (justify right)
-    )
-    (uuid "0867d483-c03b-5bb9-b9e1-ad55386bceba")
+  (no_connect
+    (at 274.32 82.55)
+    (uuid "e80d55b7-3b6f-5829-9719-75d757badfae")
   )
   (text "GPIO39"
     (at 281.6 85.09 0)
@@ -10339,27 +10357,9 @@
     )
     (uuid "b214178c-1409-5ac4-81ed-be091a553262")
   )
-  (wire
-    (pts
-      (xy 274.32 85.09)
-      (xy 271.78 85.09)
-    )
-    (stroke
-      (width 0)
-      (type default)
-    )
-    (uuid "1bcc4bac-24d7-50cb-9043-7f269b7d5d5d")
-  )
-  (label "DI4_LOG"
-    (at 271.78 85.09 180)
-    (fields_autoplaced)
-    (effects
-      (font
-        (size 1.27 1.27)
-      )
-      (justify right)
-    )
-    (uuid "4c5fabe4-dc5a-5028-aac4-a2f6b30da84c")
+  (no_connect
+    (at 274.32 85.09)
+    (uuid "45ac517d-8516-506b-82d3-8a86cdf2b6cf")
   )
   (text "GPIO38"
     (at 281.6 44.45 0)

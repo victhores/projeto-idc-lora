@@ -4,6 +4,7 @@
 //  LoRa -> Serial: cada PacoteStatus válido vira UMA linha de JSON.
 //  Serial -> LoRa: {"node":1234,"do":[1,null]} entra numa fila e é reenviado
 //                  até o nó confirmar (ou desistir após CMD_TENTATIVAS).
+//  LoRa -> nó:     STATUS de mudança de DI recebe um ACK; sem ele o nó repete.
 //
 //  Linhas que o Node-RED recebe (todas JSON, uma por linha):
 //    status:  {"node":..,"seq":..,"motivo":..,"di":[..],"do":[..],"ai_mv":[..],
@@ -16,13 +17,14 @@
 // ============================================================================
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <esp_system.h>
 #include <protocolo.h>
 #include <radio.h>
 #include <tela.h>
 
 // ---------- Configuração ----------
 const uint8_t  MAX_NOS        = 32;
-const uint32_t OFFLINE_MS     = HEARTBEATS_OFFLINE * (HEARTBEAT_MS + HEARTBEAT_JITTER);
+const uint32_t OFFLINE_MS     = HEARTBEATS_OFFLINE * HEARTBEAT_MAX_MS;   // RF09: 3 períodos (~33 s)
 const uint8_t  MAX_CMDS       = 8;
 const uint8_t  CMD_TENTATIVAS = 3;
 const uint32_t CMD_TIMEOUT_MS = 1500;   // + até 500 ms aleatórios entre tentativas
@@ -55,6 +57,13 @@ struct CmdPendente {
 };
 CmdPendente fila[MAX_CMDS] = {};
 uint16_t seqCmd = 0;
+
+// ---------- ACKs a enviar ----------
+// Fila pequena: o ACK sai assim que o rádio fica livre, antes dos comandos.
+const uint8_t MAX_ACKS = 4;
+struct AckPendente { uint16_t node; uint16_t seq; };
+AckPendente filaAck[MAX_ACKS];
+uint8_t nAcks = 0;
 
 // ---------- Recepção ----------
 // "Fila" de uma posição entre o callback e o loop(). Com vários nós continua bastando:
@@ -256,6 +265,7 @@ void enfileirarComando(uint16_t node, uint8_t mascara, uint8_t valor) {
 
 void transmitirComando(CmdPendente &c) {
   PacoteComando p = {};
+  p.cab.netId  = NET_ID;
   p.cab.versao = PROTO_VERSAO;
   p.cab.tipo   = MSG_COMANDO;
   p.cab.nodeId = c.node;       // no comando, nodeId é o DESTINO
@@ -309,6 +319,32 @@ uint8_t contarPendentes() {
 }
 
 // ============================================================================
+//  ACK de STATUS
+// ============================================================================
+void enfileirarAck(uint16_t node, uint16_t seq) {
+  for (uint8_t i = 0; i < nAcks; i++)
+    if (filaAck[i].node == node) { filaAck[i].seq = seq; return; }  // fica só o mais novo
+  if (nAcks < MAX_ACKS) filaAck[nAcks++] = {node, seq};
+  // fila cheia: o nó repete o STATUS e o ACK sai na próxima vez
+}
+
+// Retorna true se transmitiu (o rádio fica ocupado até o fim do TX).
+bool processarAcks() {
+  if (nAcks == 0 || radioOcupado()) return false;
+  PacoteAck a = {};
+  a.cab.netId  = NET_ID;
+  a.cab.versao = PROTO_VERSAO;
+  a.cab.tipo   = MSG_ACK;
+  a.cab.nodeId = filaAck[0].node;
+  a.cab.seq    = filaAck[0].seq;
+  selarPacote(a);
+  if (!radioEnviar(&a, sizeof(a))) return false;
+  for (uint8_t i = 1; i < nAcks; i++) filaAck[i - 1] = filaAck[i];
+  nAcks--;
+  return true;
+}
+
+// ============================================================================
 //  Recepção LoRa
 // ============================================================================
 void aoReceber(const uint8_t *dados, uint16_t tamanho, int16_t rssi, int8_t snr) {
@@ -328,8 +364,9 @@ void tratarPacote() {
   }
   PacoteStatus p;
   memcpy(&p, bufRx, sizeof(p));
-  if (p.cab.versao != PROTO_VERSAO || p.cab.tipo != MSG_STATUS) {
-    Serial.printf("# descartado: versao %u tipo %u\n", p.cab.versao, p.cab.tipo);
+  if (!cabecalhoValido(p.cab, MSG_STATUS)) {
+    Serial.printf("# descartado: rede 0x%02X versao %u tipo %u\n",
+                  p.cab.netId, p.cab.versao, p.cab.tipo);
     totalDescartados++;
     return;
   }
@@ -338,6 +375,10 @@ void tratarPacote() {
     totalDescartados++;
     return;
   }
+
+  // Confirma antes de olhar duplicados: se o nosso ACK se perdeu, o nó repete e
+  // precisa de outro ACK, mesmo que o STATUS não seja publicado de novo.
+  if (motivoPedeAck(p.motivo)) enfileirarAck(p.cab.nodeId, p.cab.seq);
 
   int32_t perdidos = atualizarTabela(p, rssiRx, snrRx);
   if (perdidos < 0) {
@@ -437,7 +478,10 @@ void setup() {
   telaMostrar();
 
   radioInit(aoReceber);
-  Serial.println("\n# Gateway LoRa pronto. Digite 'nos' para ver a tabela.");
+  Serial.printf("\n# Gateway LoRa pronto (rede 0x%02X, motivo do reset %d). Digite 'nos' para ver a tabela.\n",
+                NET_ID, (int)esp_reset_reason());
+
+  enableLoopWDT();   // RNF09: loop() travado por ~5 s reinicia a placa
 }
 
 void loop() {
@@ -446,7 +490,7 @@ void loop() {
     temPacote = false;
     tratarPacote();
   }
-  processarFila();
+  if (!processarAcks()) processarFila();   // ACK primeiro: o nó está esperando por ele
   verificarOffline();
   lerSerial();
   if (telaHoraDeAtualizar(250)) desenharTela();

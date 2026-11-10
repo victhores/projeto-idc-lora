@@ -24,3 +24,8 @@ const uint8_t PIN_I2C_SDA  = 41;
 const uint8_t PIN_I2C_SCL  = 42;
 const uint8_t ADS_ENDERECO = 0x48;            // ADDR em GND (0x49 VDD, 0x4A SDA, 0x4B SCL)
 const uint8_t ADS_CANAL[N_AI] = {0, 1};       // AI1 = AIN0, AI2 = AIN1
+
+// Divisor de entrada da PCB em cada AI: 22 kΩ em série + 10 kΩ para GND -> (22 + 10) / 10 = 3,2.
+// 10 V no borne viram 3,125 V no ADS. O nó multiplica pelo fator e manda mV do CAMPO (0..10 000).
+// Para calibrar, aplique 10,000 V no borne e ajuste: fator = 10000 / (mV lido no pino).
+const float AI_FATOR[N_AI] = {3.2f, 3.2f};

@@ -1,5 +1,9 @@
 # Guia do firmware do nó (PlatformIO)
 
+> **Obsoleto (10/11/2026):** este guia descreve o firmware antigo com RadioHead (`firmware/node`), que foi
+> apagado. O firmware atual do nó e do gateway está em `firmware/no-gateway`; o formato das mensagens está em
+> [`protocolo-lora.md`](protocolo-lora.md). Fica aqui só como histórico do planejamento.
+
 Passo a passo para construir o firmware do nó, do clone do repositório até a versão final.
 O guia diz **o que** fazer, **com qual biblioteca** e **como saber que ficou pronto**; o código
 fica com você. Os trechos de código são esqueletos para mostrar a API, não a implementação.

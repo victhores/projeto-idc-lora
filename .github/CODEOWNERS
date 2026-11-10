@@ -1,8 +1,6 @@
 # Revisor automatico de cada parte
 /hardware/              @victhores
-/firmware/node/         @victhores
-/firmware/lib/          @fmandrade-cmd @victhores
-/firmware/gateway-radio/ @fmandrade-cmd
+/firmware/              @victhores
 /gateway/               @fmandrade-cmd
 /cloud/node-red/        @shioheii
 /docs/                  @shioheii

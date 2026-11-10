@@ -1,75 +1,71 @@
 # Protocolo LoRa
 
-> **Atualização 23/10/2026:** o nó passou a usar a biblioteca RadioHead (`firmware/lib/lora_link`).
-> No ar, o pacote agora é o da RadioHead: cabeçalho de 4 bytes (destino, origem, id, flags) +
-> payload. O payload começa com 1 byte de **tipo** seguido do corpo da tabela "Tipos" abaixo.
-> Endereçamento, ACK, retransmissão, duplicados e CRC ficam com a RadioHead e o rádio.
-> O formato próprio descrito a seguir continua valendo para a versão alternativa (`heltec_v3_radiolib`).
+Implementação: `firmware/no-gateway/lib/protocolo/protocolo.h`, incluído pelo nó e pelo gateway.
+Como os dois compilam o mesmo arquivo, o formato é igual dos dois lados por construção.
 
-Implementação: `firmware/lib/lora_protocol` (C++) e `gateway/lora-bridge/src/lora_bridge/protocol.py`
-(Python). Os dois têm o mesmo vetor de teste; se mudar um, mude o outro e rode os testes.
+Rádio (`lib/protocolo/radio.h`, API `Radio` da Heltec): 916,8 MHz, SF7, 125 kHz, CR 4/5,
+preâmbulo 8, 14 dBm, CRC do rádio ligado, tamanho variável. 916,8 MHz em vez de 915,0 porque
+um canal de 125 kHz centrado em 915,0 sai um pouco da faixa liberada.
 
-Rádio: 915 MHz, SF7, 125 kHz, CR 4/5, sync word 0x12 (`lora_radio_params.h`).
+## Cabeçalho (6 bytes, little-endian)
 
-## Pacote
-
-Campos multibyte em **little-endian**.
-
-| Byte | Tamanho | Campo | Descrição |
-| --- | --- | --- | --- |
-| 0 | 1 | `net_id` | Rede do grupo (0x42); separa de outros grupos no laboratório |
-| 1 | 1 | `ver` (4 bits altos) + `type` (4 bits baixos) | Versão 1 |
-| 2 | 1 | `src` | 0x00 = gateway, 0x01–0xFE = nós |
-| 3 | 1 | `dst` | 0xFF = broadcast |
-| 4 | 2 | `seq` | Sequência (uint16), para ACK e duplicados |
-| 6 | 1 | `flags` | bit0 pede ACK, bit1 retransmissão, bit2 cifrado |
-| 7 | 1 | `len` | Tamanho do payload (máx. 64) |
-| 8 | N | `payload` | Conforme o tipo |
-| 8+N | 2 | `crc` | CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF) |
-
-## Tipos
-
-| Tipo | Nome | Direção | Payload | ACK |
-| --- | --- | --- | --- | --- |
-| 0x1 | JOIN | nó → gw | MAC (6), versão fw (2), qtd. DI, DO, AI, AO (4) | JOIN_ACCEPT |
-| 0x2 | JOIN_ACCEPT | gw → nó | Endereço (1), período em s (2) | — |
-| 0x3 | TELEMETRY | nó → gw | Bitmap DI (1), bitmap DO (1), AI em mV int16 (2 cada), uptime s (4) | Não |
-| 0x4 | EVENT | nó → gw | Canal (1), valor (1), bitmap DI (1) | Sim |
-| 0x5 | CMD_WRITE | gw → nó | Id do comando (2), canal (1), valor (2) | Sim |
-| 0x6 | CMD_CONFIG | gw → nó | Id do comando (2), chave (1), valor (4) | Sim |
-| 0x7 | ACK | ambos | `seq` confirmado (2), resultado (1) | — |
-| 0x8 | DIAG | nó → gw | Contadores (8) | Não |
-| 0x9 | HEARTBEAT | nó → gw | Uptime (4), RSSI/SNR (2) | Não |
-
-## Vetor de teste
-
-Telemetria do nó 0x03, seq 1842, DI = 1,0,1,0, DO = 1,0, AI = 4950 mV e 120 mV, uptime 86400 s:
-
-```
-42 13 03 00 32 07 00 0a 05 01 56 13 78 00 80 51 01 00 fe ae
-```
-
-## Tráfego
-
-- Nós alimentados em 24 V ficam sempre em recepção.
-- Telemetria com atraso aleatório de ±20 %; CAD antes de transmitir.
-- ACK: espera de 1 s, até 3 retransmissões.
-
-## Enlace serial (gateway-radio ↔ Pi) — versão RadioHead
-
-115200 baud, quadros COBS terminados em 0x00. O primeiro byte diz o tipo do quadro.
-Implementação: `firmware/gateway-radio/src/main.cpp` e `gateway/lora-bridge/src/lora_bridge/serial_link.py`.
-
-| Quadro | Direção | Conteúdo |
+| Campo | Tipo | Descrição |
 | --- | --- | --- |
-| `0x01` RX | rádio → Pi | `rssi` (int16 LE) · origem · destino · id RadioHead · tipo da msg · corpo |
-| `0x02` TX_RESULT | rádio → Pi | ref · ok (1 = destino confirmou) |
-| `0x03` READY | rádio → Pi | ok (0 = rádio não iniciou) |
-| `0x10` TX | Pi → rádio | ref · destino · confiável (1 = com retransmissão) · tipo da msg · corpo |
+| `netId` | u8 | `NET_ID` (0x42). Pacote de outra rede é descartado |
+| `versao` | u8 | `PROTO_VERSAO` (2) |
+| `tipo` | u8 | 1 = STATUS, 2 = COMANDO, 3 = ACK |
+| `nodeId` | u16 | Origem no STATUS, destino no COMANDO e no ACK. 16 bits baixos do MAC (`ESP.getEfuseMac() >> 32`) |
+| `seq` | u16 | Contador do remetente. No ACK, é o `seq` do STATUS confirmado |
 
-## Enlace serial (gateway-radio ↔ Pi) — versão RadioLib (plano B)
+Todo pacote termina com CRC-16/CCITT-FALSE (polinômio 0x1021, início 0xFFFF; "123456789" → 0x29B1)
+sobre todos os bytes anteriores.
 
-115200 baud, quadros COBS terminados em 0x00.
+## Mensagens
 
-- Rádio → Pi: `rssi` (int16, dBm) + `snr` (int8, 1/4 dB) + pacote LoRa.
-- Pi → rádio: pacote LoRa, transmitido como está.
+| Tipo | Direção | Tamanho | Corpo |
+| --- | --- | --- | --- |
+| STATUS | nó → gw | 16 | motivo (1) · DI bits (1) · DO bits reais (1) · AI mV u16 × 2 · CRC |
+| COMANDO | gw → nó | 11 | máscara (1) · valor (1) · CRC |
+| ACK | gw → nó | 9 | só o cabeçalho + CRC |
+
+- **Motivo do STATUS:** 0 = periódico, 1 = mudança de DI, 2 = mudança de AI, 3 = resposta a comando, 4 = boot.
+- **DI:** bit 0 = DI1. 1 = entrada ligada (24 V no borne).
+- **AI:** mV do campo (0..10 000), já com o divisor da PCB. `0xFFFF` = sem leitura (ADS1115 não responde); o gateway publica `null`.
+- **COMANDO:** só as saídas com bit 1 na máscara mudam, para o valor do mesmo bit em `valor`.
+
+## Quando o nó transmite
+
+| Situação | Motivo | Confirmação |
+| --- | --- | --- |
+| Ligou | boot | Não |
+| DI mudou (debounce 30 ms) | mudança de DI | **Sim:** repete até receber ACK, esperando 1 s, 2 s, 4 s, 8 s, 10 s... (+ até 25 % aleatório). Cada repetição leva o estado atual e um `seq` novo. Vale o ACK de qualquer `seq` desde a mudança |
+| Alguma AI variou ≥ 200 mV (2 % do fundo de escala) | mudança de AI | Não |
+| 10 s ±1 s sem transmitir | periódico | Não |
+| Recebeu COMANDO | resposta a comando | O próprio STATUS confirma o comando |
+
+Nunca transmite com menos de 300 ms de intervalo.
+
+## Comandos (gateway)
+
+- Até 8 comandos na fila, no máximo 1 pendente por nó (um comando novo para o mesmo nó é mesclado ao pendente).
+- Até 3 tentativas, com 1,5 s + até 0,5 s aleatório entre elas.
+- O comando é dado como cumprido quando qualquer STATUS do nó mostra as DO pedidas (`cmd_ok`); senão, `cmd_falhou`.
+
+## Gateway: duplicados, perdidos e offline
+
+- `seq` repetido = duplicado (não é publicado, mas o ACK é enviado de novo).
+- Salto de `seq` < 1000 conta como pacotes perdidos; um BOOT zera a contagem.
+- Nó fica `offline` depois de 3 × 11 s ≈ 33 s sem nenhum pacote (RF09).
+
+## Serial do gateway (USB, 115200)
+
+Uma linha JSON por mensagem. Linhas que começam com `#` são depuração.
+
+```json
+{"node":4660,"seq":12,"motivo":"mudanca_di","di":[1,0,0,0],"do":[0,0],"ai_mv":[4950,null],"rssi":-61,"snr":9,"perdidos":0}
+{"node":4660,"evento":"online"}
+{"node":4660,"evento":"cmd_ok","tentativas":1}
+```
+
+Comando (enviado pelo Node-RED para a serial): `{"node":4660,"do":[1,null]}` (`null` = não mexer).
+Digitar `nos` mostra a tabela de nós.

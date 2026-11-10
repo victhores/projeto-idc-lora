@@ -11,7 +11,8 @@ Prefixo `idc/<gateway>/`. Payloads em JSON, QoS 1.
 | `idc/<gw>/node/<id>/cmd/ack` | gateway → nuvem | `ok`, `erro` ou `timeout` |
 | `idc/<gw>/gateway/status` | gateway → nuvem | Saúde do gateway (LWT) |
 
-`<id>` = endereço do nó em hexadecimal com 2 dígitos (ex.: `03`).
+`<id>` = `node` do JSON do gateway (16 bits do MAC) em hexadecimal com 4 dígitos (ex.: `1234`).
+O Node-RED do Pi lê as linhas JSON da serial do gateway e publica nestes tópicos.
 
 ## Exemplo de telemetria
 

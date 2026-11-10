@@ -95,14 +95,17 @@ Pendências que saem daqui:
 - `firmware/node/`, `firmware/gateway-radio/`, `firmware/lib/lora_link` e `firmware/lib/lora_protocol` continuam lá, mas deixaram de ser o caminho principal. Quando a equipe decidir, dá para apagá-los (o histórico do git guarda tudo) e atualizar o README, o CODEOWNERS e os guias.
 - `upload_port`/`monitor_port` (`COM9`, `COM14`) são do PC do Victor; para os outros membros, melhor tirar do `platformio.ini` ou passar para um `platformio_override.ini` fora do git.
 
-## Decisões para o Victor
+## Decisões do Victor (10/11/2026) e o que foi feito
 
-| # | Pergunta | Sugestão |
-| --- | --- | --- |
-| 1 | Qual pinagem vale: a do código ou a do esquemático rev A? | Seguir a PCB que vai ser montada e ajustar o `pinos.h` |
-| 2 | Manter o gateway "inteligente" com JSON na serial? | Sim (já funciona), e combinar com o Fábio a adaptação do `lora-bridge` para JSON |
-| 3 | Mudança de DI precisa de garantia de entrega? | Repetir o STATUS de DI 2–3 vezes, sem mudar o protocolo |
-| 4 | Período de 10 s como no RF06? | Sim, só uma constante |
-| 5 | Onde converter AI para 0–10 V? | No nó, para o JSON já sair em mV de campo |
-| 6 | Watchdog, `net_id`, OTA? | Watchdog e `net_id` agora; OTA só se sobrar tempo (bônus) |
-| 7 | Apagar o firmware antigo (RadioHead)? | Depois de alinhar com o Fábio |
+| # | Pergunta | Decisão | Feito |
+| --- | --- | --- | --- |
+| 1 | Qual pinagem vale? | A do código | Esquemático (`gerar_esquematico.py`, `.kicad_sch`, PDF) e `hardware/pcb-node/README.md` atualizados: DI 47, 48, 33, 34; DO 4, 5 |
+| 2 | Quem converte para MQTT? | O Node-RED no próprio Pi | Gateway continua mandando JSON por linha; `lora-bridge` apagado; `arquitetura.md` e decisões 4–8 reescritas |
+| 3 | Garantia da mudança de DI | Repetir o STATUS até a confirmação | Nova mensagem ACK (gw → nó); o nó repete com espera 1, 2, 4, 8, 10 s |
+| 4 | Período de 10 s | Sim | `HEARTBEAT_MS` = 10 s ±1 s; offline em ~33 s |
+| 5 | Onde converter AI | No nó | `AI_FATOR` = 3,2 em `pinos.h`; AI em mV do campo; banda morta 200 mV |
+| 6 | Watchdog, `net_id`, OTA | Watchdog e `net_id` sim; OTA depois | `enableLoopWDT()` no nó e no gateway; `NET_ID` 0x42 no cabeçalho (protocolo versão 2) |
+| 7 | Apagar o firmware antigo | Sim | `firmware/node`, `firmware/gateway-radio`, `firmware/lib`, `gateway/lora-bridge` e `gateway/systemd` apagados; CI só compila `firmware/no-gateway` |
+
+**Atenção:** o protocolo mudou (versão 2, `net_id`, ACK). Grave o nó e o gateway com a versão nova
+juntos; um firmware antigo descarta os pacotes do novo.

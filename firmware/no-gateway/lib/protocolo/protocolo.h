@@ -2,7 +2,10 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#define PROTO_VERSAO 1
+#define PROTO_VERSAO 2       // 2: entrou o net_id no cabeçalho e o ACK de STATUS
+// Identifica a NOSSA rede: outros grupos podem usar a mesma frequência no laboratório.
+// Pacote com outro net_id é descartado. Troque se outro grupo usar o mesmo valor.
+#define NET_ID 0x42
 #define N_DI 4
 #define N_DO 2
 #define N_AI 2               // até 4 (canais do ADS1115)
@@ -14,19 +17,29 @@
 
 // Temporização compartilhada: o nó usa para mandar o heartbeat, o gateway para
 // saber quando um nó sumiu. Ficando aqui, os dois nunca discordam.
-#define HEARTBEAT_MS      30000UL   // intervalo base do heartbeat
-#define HEARTBEAT_JITTER   5000UL   // + 0..5 s aleatórios a cada envio
-#define HEARTBEATS_OFFLINE 3        // perdeu 3 seguidos (no pior caso) -> offline
+// RF06: telemetria a cada 10 s com ±10 % aleatório (9..11 s), para dois nós
+// ligados juntos não ficarem colidindo sempre.
+#define HEARTBEAT_MS      10000UL   // intervalo médio do heartbeat
+#define HEARTBEAT_JITTER   2000UL   // largura da faixa aleatória em torno do médio
+#define HEARTBEAT_MAX_MS  (HEARTBEAT_MS + HEARTBEAT_JITTER / 2)  // pior caso entre dois envios
+#define HEARTBEATS_OFFLINE 3        // RF09: perdeu 3 seguidos (no pior caso) -> offline
 
-enum TipoMsg : uint8_t { MSG_STATUS = 1, MSG_COMANDO = 2 };
+// STATUS de mudança de DI é repetido até o gateway confirmar (MSG_ACK).
+// A espera dobra a cada tentativa (1 s, 2 s, 4 s...) até ACK_ESPERA_MAX_MS,
+// para um gateway desligado não fazer o nó ocupar o canal sem parar.
+#define ACK_ESPERA_MS       1000UL
+#define ACK_ESPERA_MAX_MS   HEARTBEAT_MS
+
+enum TipoMsg : uint8_t { MSG_STATUS = 1, MSG_COMANDO = 2, MSG_ACK = 3 };
 enum Motivo  : uint8_t { MOT_PERIODICO = 0, MOT_MUDANCA_DI = 1,
                          MOT_MUDANCA_AI = 2, MOT_RESPOSTA_CMD = 3, MOT_BOOT = 4 };
 
 struct __attribute__((packed)) Cabecalho {
+  uint8_t  netId;    // NET_ID
   uint8_t  versao;
   uint8_t  tipo;
-  uint16_t nodeId;   // origem no status, destino no comando
-  uint16_t seq;
+  uint16_t nodeId;   // origem no status, destino no comando e no ACK
+  uint16_t seq;      // no ACK, é o seq do STATUS confirmado
 };
 
 struct __attribute__((packed)) PacoteStatus {
@@ -37,7 +50,7 @@ struct __attribute__((packed)) PacoteStatus {
   uint16_t ai_mv[N_AI];   // milivolts após calibração
   uint16_t crc;
 };
-static_assert(sizeof(PacoteStatus) == 15, "PacoteStatus mudou");
+static_assert(sizeof(PacoteStatus) == 16, "PacoteStatus mudou");
 
 struct __attribute__((packed)) PacoteComando {
   Cabecalho cab;
@@ -45,7 +58,22 @@ struct __attribute__((packed)) PacoteComando {
   uint8_t  valor;         // novo valor dessas saídas
   uint16_t crc;
 };
-static_assert(sizeof(PacoteComando) == 10, "PacoteComando mudou");
+static_assert(sizeof(PacoteComando) == 11, "PacoteComando mudou");
+
+// Gateway -> nó: "recebi o seu STATUS de número cab.seq". Só para MOT_MUDANCA_DI.
+struct __attribute__((packed)) PacoteAck {
+  Cabecalho cab;
+  uint16_t crc;
+};
+static_assert(sizeof(PacoteAck) == 9, "PacoteAck mudou");
+
+// Motivos de STATUS que o nó repete até receber o ACK.
+inline bool motivoPedeAck(uint8_t motivo) { return motivo == MOT_MUDANCA_DI; }
+
+// Confere o cabeçalho comum a todos os pacotes.
+inline bool cabecalhoValido(const Cabecalho &c, uint8_t tipo) {
+  return c.netId == NET_ID && c.versao == PROTO_VERSAO && c.tipo == tipo;
+}
 
 // ---------- CRC do protocolo ----------
 // O rádio já confere um CRC próprio (crcOn=true em radio.cpp), que pega bits trocados no ar.
@@ -63,7 +91,7 @@ inline uint16_t crc16(const uint8_t *dados, size_t n) {
   return crc;
 }
 
-// Templates servem para qualquer struct que termine com o campo 'crc' (os dois pacotes).
+// Templates servem para qualquer struct que termine com o campo 'crc' (todos os pacotes).
 // O CRC cobre todos os bytes ANTES dele, por isso sizeof(T) - 2.
 template <typename T>
 void selarPacote(T &p) {

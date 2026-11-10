@@ -1,8 +1,10 @@
 // ============================================================================
 //  NÓ DE CAMPO: lê 4 DIs e 2 AIs, aciona 2 DOs, conversa com o gateway via LoRa.
 //  A tela OLED mostra o estado local e o último TX/RX para depuração.
+//  STATUS de mudança de DI é repetido até o gateway confirmar (MSG_ACK).
 // ============================================================================
 #include <Arduino.h>
+#include <esp_system.h>
 #include <protocolo.h>
 #include <pinos.h>
 #include <radio.h>
@@ -13,7 +15,7 @@
 // HEARTBEAT_MS e HEARTBEAT_JITTER ficam em protocolo.h (o gateway também usa).
 const uint32_t BOOT_ATRASO_MAX   = 3000;   // espalha o BOOT de nós ligados juntos
 const uint32_t INTERVALO_MIN_MS  = 300;    // nunca transmite eventos mais rápido que isso
-const uint16_t BANDA_MORTA_MV    = 66;     // ~2% de 3300 mV
+const uint16_t BANDA_MORTA_MV    = 200;    // 2% de 10 000 mV (AI em mV do campo)
 const uint32_t DEBOUNCE_MS       = 30;
 
 // ---------- Estado do nó ----------
@@ -29,6 +31,17 @@ uint32_t ultimoEnvioMs = 0;
 // Comando recebido: o callback só copia e levanta a flag; o loop() trata.
 PacoteComando cmdRecebido;
 bool temComando = false;
+
+// Confirmação da mudança de DI. Enquanto espera, cada repetição é um STATUS novo
+// (seq novo, estado atual), então o gateway publica o estado mais recente e a contagem
+// de perdidos continua certa. Qualquer ACK entre o 1º e o último seq enviados vale.
+bool     esperandoAck = false;
+uint16_t seqAckPrimeiro = 0;      // 1º STATUS desta mudança de DI
+uint32_t esperaAckMs = 0;         // espera atual (dobra a cada tentativa)
+uint32_t prazoAckMs = 0;          // millis() em que vale repetir
+uint16_t ackRecebido = 0;
+bool     temAck = false;
+uint32_t totalRepeticoes = 0;
 
 // Só para a tela
 uint8_t  diAtual = 0;
@@ -85,14 +98,23 @@ static uint16_t diferenca(uint16_t a, uint16_t b) {
   return a > b ? a - b : b - a;     // sem abs(): a - b em unsigned "dá a volta"
 }
 
+static uint32_t sortearHeartbeat() {
+  return HEARTBEAT_MS - HEARTBEAT_JITTER / 2 + random(HEARTBEAT_JITTER);  // 9..11 s
+}
+
 bool deveTransmitir(uint8_t di, const uint16_t ai_mv[N_AI], Motivo &motivo) {
-  static uint32_t intervaloHeartbeat = HEARTBEAT_MS + random(HEARTBEAT_JITTER);
+  static uint32_t intervaloHeartbeat = sortearHeartbeat();
 
   // Limita a taxa: um sinal oscilando não pode tomar o canal de todos os nós.
   // Nada se perde: o estado continua diferente do enviado e sai assim que o prazo passa.
   if (millis() - ultimoEnvioMs < INTERVALO_MIN_MS) return false;
 
   if (di != diEnviado) {            // prioridade 1: evento digital
+    motivo = MOT_MUDANCA_DI;
+    return true;
+  }
+  if (esperandoAck) {               // repetindo a mudança de DI: ela já leva AI e serve de heartbeat
+    if ((int32_t)(millis() - prazoAckMs) < 0) return false;
     motivo = MOT_MUDANCA_DI;
     return true;
   }
@@ -104,7 +126,7 @@ bool deveTransmitir(uint8_t di, const uint16_t ai_mv[N_AI], Motivo &motivo) {
   }
   if (millis() - ultimoEnvioMs >= intervaloHeartbeat) {          // prioridade 3: heartbeat
     motivo = MOT_PERIODICO;
-    intervaloHeartbeat = HEARTBEAT_MS + random(HEARTBEAT_JITTER); // sorteia o próximo
+    intervaloHeartbeat = sortearHeartbeat();                      // sorteia o próximo
     return true;
   }
   return false;
@@ -126,6 +148,7 @@ const char *textoAi(uint16_t v, char *buf) {
 
 void enviarStatus(Motivo motivo, uint8_t di, const uint16_t ai_mv[N_AI]) {
   PacoteStatus p = {};
+  p.cab.netId  = NET_ID;
   p.cab.versao = PROTO_VERSAO;
   p.cab.tipo   = MSG_STATUS;
   p.cab.nodeId = nodeId;
@@ -138,6 +161,20 @@ void enviarStatus(Motivo motivo, uint8_t di, const uint16_t ai_mv[N_AI]) {
 
   if (!radioEnviar(&p, sizeof(p))) return;  // rádio ocupado: tenta na próxima volta
 
+  if (motivoPedeAck(motivo)) {
+    bool repeticao = esperandoAck && di == diEnviado;
+    if (repeticao) {
+      totalRepeticoes++;
+      esperaAckMs *= 2;
+      if (esperaAckMs > ACK_ESPERA_MAX_MS) esperaAckMs = ACK_ESPERA_MAX_MS;
+    } else {                                // mudança nova: recomeça a espera
+      esperandoAck = true;
+      seqAckPrimeiro = p.cab.seq;
+      esperaAckMs = ACK_ESPERA_MS;
+    }
+    prazoAckMs = millis() + esperaAckMs + random(esperaAckMs / 4);  // espera irregular
+  }
+
   seq++;                                    // só avança se saiu de fato
   diEnviado = di;
   for (uint8_t i = 0; i < N_AI; i++) aiEnviado[i] = ai_mv[i];
@@ -146,18 +183,26 @@ void enviarStatus(Motivo motivo, uint8_t di, const uint16_t ai_mv[N_AI]) {
   ultimoMotivoTx = motivo;
   totalTx++;
 
-  Serial.printf("TX seq=%u motivo=%u di=0x%X do=0x%X ai=[%u, %u]\n",
-                p.cab.seq, motivo, di, estadoDO, ai_mv[0], ai_mv[1]);
+  Serial.printf("TX seq=%u motivo=%u di=0x%X do=0x%X ai=[%u, %u]%s\n",
+                p.cab.seq, motivo, di, estadoDO, ai_mv[0], ai_mv[1],
+                esperandoAck ? " (espera ACK)" : "");
 }
 
 void aoReceber(const uint8_t *dados, uint16_t tamanho, int16_t rssi, int8_t snr) {
   // O nó também escuta os STATUS dos outros nós; por isso o filtro rigoroso.
+  if (tamanho == sizeof(PacoteAck)) {
+    PacoteAck a;
+    memcpy(&a, dados, sizeof(a));
+    if (!cabecalhoValido(a.cab, MSG_ACK) || a.cab.nodeId != nodeId || !crcValido(a)) return;
+    ackRecebido = a.cab.seq;
+    temAck = true;
+    return;
+  }
   if (tamanho != sizeof(PacoteComando)) return;
 
   PacoteComando c;
   memcpy(&c, dados, sizeof(c));
-  if (c.cab.versao != PROTO_VERSAO) return;
-  if (c.cab.tipo != MSG_COMANDO) return;
+  if (!cabecalhoValido(c.cab, MSG_COMANDO)) return;
   if (c.cab.nodeId != nodeId) return;
   if (!crcValido(c)) return;
 
@@ -187,7 +232,8 @@ void desenharTela() {
   telaLinha(1, "DI %s   DO %s", telaBits(diAtual, N_DI, bDI), telaBits(estadoDO, N_DO, bDO));
   char a0[8], a1[8];
   telaLinha(2, "AI %s / %s mV", textoAi(aiAtual[0], a0), textoAi(aiAtual[1], a1));
-  telaLinha(3, "TX #%u %s  ha %lus", ultimoSeqTx, motivoCurto(ultimoMotivoTx), seg);
+  telaLinha(3, "TX #%u %s  ha %lus%s", ultimoSeqTx, motivoCurto(ultimoMotivoTx), seg,
+            esperandoAck ? " ACK?" : "");
   if (totalCmd)
     telaLinha(4, "CMD %lu  %ddBm %ddB", totalCmd, rssiCmd, snrCmd);
   else
@@ -197,6 +243,9 @@ void desenharTela() {
 
 void setup() {
   Serial.begin(115200);
+  // Se o último reset foi do watchdog, fica registrado no log (RNF09 / RF17).
+  Serial.printf("\nMotivo do reset: %d%s\n", (int)esp_reset_reason(),
+                esp_reset_reason() == ESP_RST_TASK_WDT ? " (watchdog)" : "");
 
   // Bytes únicos do MAC ficam nos bits 32..47 (os baixos são o prefixo do fabricante).
   nodeId = (uint16_t)(ESP.getEfuseMac() >> 32);
@@ -225,12 +274,25 @@ void setup() {
     Serial.println("Aviso: BOOT vai sem analogicas (ADS1115 ausente?)");
   analogicasLer(aiAtual);
   enviarStatus(MOT_BOOT, diAtual, aiAtual);  // avisa o gateway que (re)ligou
+
+  // Watchdog (RNF09): se o loop() travar por mais de ~5 s, a placa reinicia sozinha.
+  // O Arduino alimenta o watchdog a cada volta do loop(); por isso nada ali pode bloquear.
+  enableLoopWDT();
 }
 
 void loop() {
   radioProcessar();
   analogicasProcessar();          // antes do 'return': o ADS continua convertendo durante o TX
   if (telaHoraDeAtualizar(250)) desenharTela();
+  if (temAck) {
+    temAck = false;
+    // Vale o ACK de qualquer STATUS desta mudança de DI (do 1º ao último enviado).
+    if (esperandoAck &&
+        (uint16_t)(ackRecebido - seqAckPrimeiro) <= (uint16_t)(ultimoSeqTx - seqAckPrimeiro)) {
+      esperandoAck = false;
+      Serial.printf("ACK seq=%u\n", ackRecebido);
+    }
+  }
   if (radioOcupado()) return;
 
   diAtual = lerEntradasDigitais();

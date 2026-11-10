@@ -10,16 +10,17 @@ professor costuma perguntar "por que não X?".
 | --- | --- | --- | --- |
 | 1 | Monorepo | Um repositório por parte | Um só lugar para versionar contratos e mostrar a contribuição de todos |
 | 2 | LoRa ponto a ponto com protocolo próprio | LoRaWAN / The Things Network | Precisamos de comandos rápidos do gateway para o nó; LoRaWAN classe A não entrega isso |
-| 3 | Pacote binário compacto | JSON pelo rádio | Cada byte custa tempo no ar; em JSON o pacote ficaria mais de 4 vezes maior |
-| 4 | Biblioteca do protocolo sem Arduino, espelhada em Python (substituída pela RadioHead, ver 13) | Código do protocolo dentro de cada firmware | Testável no PC e garante que nó e gateway falam o mesmo formato |
-| 5 | LoRa32 como rádio do gateway, ligado ao Pi por USB | Módulo LoRa no SPI do Pi (HAT) | Mesma placa dos nós, sem driver de rádio no Linux |
-| 6 | Enquadramento COBS na serial | Texto por linha ou SLIP | Binário seguro com 1 byte de custo e ressincronização simples |
-| 7 | Ponte em Python (systemd) | Lógica dentro do Node-RED | Lógica de rede testável; Node-RED fica só com interface |
-| 8 | MQTT como contrato entre gateway e nuvem | Node-RED lendo a serial direto | Vale 2 pontos e separa as partes da equipe |
+| 3 | Pacote binário compacto (STATUS de 16 bytes) | JSON pelo rádio | Cada byte custa tempo no ar; em JSON o pacote ficaria mais de 4 vezes maior |
+| 4 | Um só projeto PlatformIO para nó e gateway, com `lib/protocolo` comum | Projetos separados com o protocolo copiado | Nó e gateway compilam o mesmo `protocolo.h`, então não há como discordarem |
+| 5 | Heltec V3 como rádio do gateway, ligado ao Pi por USB | Módulo LoRa no SPI do Pi (HAT) | Mesma placa dos nós, sem driver de rádio no Linux |
+| 6 | JSON por linha na serial | Binário com COBS | O Node-RED lê direto, e dá para testar e depurar no monitor serial |
+| 7 | Lógica de rede no firmware do gateway; Node-RED no Pi faz serial ↔ MQTT | Ponte em Python (systemd) | Um programa a menos no Pi; a lógica já roda e foi validada na bancada |
+| 8 | MQTT como contrato entre gateway e nuvem | Dashboard lendo a serial direto, sem broker | Vale 2 pontos e separa as partes da equipe |
 | 9 | Docker Compose no Pi | Instalação manual de cada serviço | Sobe tudo com um comando, em versões fixas |
 | 10 | InfluxDB + Grafana | MySQL / SQLite | Banco feito para séries temporais, com gráficos prontos |
-| 11 | PlatformIO + Arduino + RadioLib | ESP-IDF puro / biblioteca LoRa da Sandeep | Curva de aprendizado menor; RadioLib suporta o SX1262 do Heltec V3 |
+| 11 | PlatformIO + Arduino + API `Radio` da Heltec | RadioHead / RadioLib / ESP-IDF puro | É a biblioteca da própria placa, e funcionou na bancada |
 | 12 | CI, CODEOWNERS e template de PR | Commits direto na `main` | Git é obrigatório e o histórico prova quem fez o quê |
+| 13 | Biblioteca da Heltec em vez da RadioHead | RadioHead com correções | Funcionou na bancada sem mexer no driver do rádio |
 
 ## 1. Monorepo
 
@@ -47,64 +48,55 @@ Os nós falam LoRa "cru" com o rádio do gateway, usando um protocolo nosso.
 
 ## 3. Pacote binário
 
-Cabeçalho fixo de 8 bytes + payload + CRC de 2 bytes. Uma telemetria inteira tem 20 bytes.
+Cabeçalho de 6 bytes + corpo + CRC de 2 bytes. Um STATUS inteiro tem 16 bytes. Detalhes em
+`docs/protocolo-lora.md`.
 
-- **Por quê:** a SF7 / 125 kHz transmite cerca de 5 kbit/s. A mesma telemetria em JSON teria cerca
-  de 90 bytes, ou seja, mais de 4 vezes o tempo no ar, mais colisões e mais ocupação do canal. O gateway
-  converte para JSON antes de publicar no MQTT, onde tamanho não importa.
+- **Por quê:** a SF7 / 125 kHz transmite cerca de 5 kbit/s. O mesmo STATUS em JSON teria cerca
+  de 90 bytes, ou seja, mais de 4 vezes o tempo no ar, mais colisões e mais ocupação do canal. O
+  gateway converte para JSON antes de mandar ao Pi, onde tamanho não importa.
 - **Campos e motivos:**
-  - `net_id`: outros grupos da turma podem usar 915 MHz no mesmo laboratório. Pacotes de outra rede são descartados.
-  - versão em 4 bits: permite mudar o formato depois sem confundir firmwares antigos.
-  - `seq`: serve para casar ACK com mensagem e para descartar pacotes repetidos (retransmissões).
-  - `flags`: pedir ACK, marcar retransmissão e marcar cifra (fase 2) sem mudar o cabeçalho.
-- **CRC-16 próprio:** o rádio já tem CRC no ar, mas o nosso cobre o caminho inteiro, inclusive a
-  serial até o Pi. Usamos o CRC-16/CCITT-FALSE porque é padrão, fácil de conferir (o resultado para
-  "123456789" é 0x29B1) e existe em qualquer linguagem.
-- **Little-endian:** é a ordem nativa do ESP32 e do Raspberry Pi, então ninguém precisa inverter bytes.
+  - `netId`: outros grupos da turma podem usar 915 MHz no mesmo laboratório. Pacotes de outra rede são descartados.
+  - `versao`: permite mudar o formato depois sem confundir firmwares antigos.
+  - `nodeId` vindo do MAC: cada placa tem um ID único sem configurar nada (RF05).
+  - `seq`: serve para descartar repetidos, contar perdidos e casar o ACK com o STATUS.
+- **CRC-16 próprio:** o rádio já confere um CRC no ar; o nosso pega pacote montado errado (struct de
+  outra versão, bug ao preencher). CRC-16/CCITT-FALSE: padrão e fácil de conferir ("123456789" → 0x29B1).
+- **Little-endian:** ordem nativa do ESP32, nos dois lados.
 
-## 4. Biblioteca do protocolo compartilhada e espelhada
+## 4. Um só projeto para nó e gateway
 
-`firmware/lib/lora_protocol` (C++) é usada pelo nó e pelo rádio do gateway. O
-`gateway/lora-bridge/.../protocol.py` é a versão em Python.
+`firmware/no-gateway` tem os ambientes `node` e `gateway`, e as bibliotecas próprias ficam em `lib/`
+(`protocolo`, `ads1115`, `tela`).
 
-- **Sem dependência do Arduino:** a biblioteca só usa C/C++ padrão. Assim ela roda no PC, e os
-  testes (`pio test -e native`) rodam sem placa nenhuma, inclusive no CI.
-- **Mesmo vetor de teste nos dois lados:** os testes em C++ e em Python montam a mesma telemetria e
-  conferem os mesmos 20 bytes. Se alguém mudar um lado e esquecer o outro, o CI quebra.
-- **Instalada por `symlink://`** no `platformio.ini`: os dois firmwares usam a mesma pasta, sem copiar código.
+- **Por quê:** o formato do pacote, os tempos (heartbeat, offline) e os parâmetros de rádio ficam num
+  lugar só. Mudar o protocolo muda os dois firmwares no mesmo commit.
+- **Alternativa:** uma biblioteca de protocolo espelhada em Python. Ficou desnecessária quando a
+  lógica de rede foi para o firmware do gateway (decisão 7).
 
-## 5. LoRa32 como rádio do gateway, via USB
+## 5. Heltec V3 como rádio do gateway, via USB
 
-O Pi não fala LoRa diretamente. Um Heltec V3 ligado na USB faz a ponte.
-
-- **Por quê:** é a mesma placa e o mesmo código de rádio dos nós, então o que funciona no nó funciona
-  no gateway. Ligar um módulo LoRa no SPI do Pi exigiria um driver Linux para o SX1262 e fiação extra.
-- **Firmware burro de propósito:** o rádio do gateway só repassa pacotes. Toda a lógica fica no Pi, onde
-  é mais fácil depurar, registrar logs e atualizar sem gravar firmware.
+- **Por quê:** é a mesma placa e a mesma camada de rádio dos nós, então o que funciona no nó funciona
+  no gateway. Um módulo LoRa no SPI do Pi exigiria um driver Linux para o SX1262 e fiação extra.
 - **Bônus:** o Pi pode ser trocado por um notebook para testes, porque basta uma porta USB.
 
-## 6. Enquadramento COBS na serial
+## 6. JSON por linha na serial
 
-Cada pacote na serial é codificado em COBS e terminado com o byte 0x00.
+- **Por quê:** o Node-RED lê linhas JSON direto (nó `serial in` + `json`), e qualquer um vê o tráfego
+  no monitor serial. Linhas com `#` são depuração e são ignoradas.
+- **Alternativa:** binário com COBS. Economiza bytes, mas a serial USB a 115200 tem folga de sobra e
+  exigiria um decodificador no Pi.
 
-- **Problema:** o pacote é binário e pode conter qualquer byte. Precisamos saber onde cada pacote começa e termina.
-- **Por que COBS:** remove todos os 0x00 do conteúdo, então 0x00 vira um separador seguro. O custo é de
-  no máximo 1 byte a cada 254. Se um byte se perder, o próximo 0x00 já ressincroniza.
-- **Alternativas:** texto em hexadecimal por linha (dobra o tamanho), SLIP (mais regras de escape) ou
-  prefixo de tamanho (um byte perdido desalinha tudo).
-- **RSSI e SNR vão na frente do pacote** para o Pi saber a qualidade do sinal de cada mensagem (RF13).
+## 7. Lógica de rede no gateway, Node-RED no Pi
 
-## 7. Ponte em Python como serviço systemd
+O Heltec do gateway valida, descarta duplicados, conta perdidos, detecta offline, confirma mudanças de
+DI e cuida da fila de comandos (3 tentativas, RF10). Cada mensagem vira uma linha JSON com o `node`
+de origem. O Node-RED, rodando no próprio Pi, publica cada linha no tópico MQTT daquele nó e manda os
+comandos de volta pela serial.
 
-O `lora-bridge` lê a serial, valida, descarta duplicados, detecta nós offline e publica no MQTT.
-
-- **Por que não no Node-RED:** dá para ler a serial no Node-RED, mas a lógica de rede (duplicados,
-  offline, fila de comandos com retransmissão) fica difícil de testar em flows. Em Python ela tem testes
-  automáticos (`pytest`), e o Node-RED fica só com a interface.
-- **Por que fora do Docker:** acesso à porta serial USB a partir de um contêiner é chato (permissões,
-  mudança de `/dev/ttyUSB*`). Rodando como serviço systemd com `Restart=always`, ele volta sozinho após
-  uma queda (RNF09).
-- **Reconexão:** se a serial cair, ele tenta de novo a cada 5 s em vez de encerrar.
+- **Por quê:** essa lógica já roda e foi validada na bancada. Fica um programa a menos para instalar e
+  manter no Pi.
+- **Custo:** a lógica de rede não tem testes automáticos no PC; a validação é na bancada.
+- **Alternativa:** ponte em Python como serviço systemd. Descartada.
 
 ## 8. MQTT como contrato central
 
@@ -137,63 +129,48 @@ Mosquitto, Node-RED, InfluxDB e Grafana sobem com `docker compose up -d`.
   funciona, mas sem retenção automática nem visualização.
 - **Pi 4 de 8 GB** aguenta tudo isso com folga.
 
-## 11. Firmware: PlatformIO, Arduino e RadioLib
+## 11. Firmware: PlatformIO, Arduino e a biblioteca da Heltec
 
-- **Arduino em vez de ESP-IDF puro:** a equipe já conhece, há bibliotecas prontas para ADS1115, MCP4725 e
-  OLED, e o FreeRTOS continua disponível por baixo quando precisarmos de tarefas.
-- **RadioLib:** suporta o SX1262 do Heltec V3. A biblioteca `LoRa` (sandeepmistry), muito usada em
-  tutoriais, só funciona com o SX1276/78 das placas antigas.
-- **Versões fixas** (`espressif32@6.9.0`, `RadioLib@7.1.2`): uma atualização automática não quebra o
-  build na véspera da apresentação.
-- **Ambiente `native`:** compila os testes do protocolo no PC.
-- **Comportamento do nó já implementado:**
-  - Telemetria a cada 10 s com **variação aleatória de ±20 %**, para que dois nós ligados juntos não fiquem
-    transmitindo sempre ao mesmo tempo e colidindo.
-  - Telemetria **sem ACK**: se uma se perder, a próxima chega em 10 s. ACK fica para comandos e eventos,
-    onde perder a mensagem importa.
-  - LED pisca rápido se o rádio não iniciar, um diagnóstico visível sem precisar de um PC.
+- **Arduino em vez de ESP-IDF puro:** a equipe já conhece e há bibliotecas prontas.
+- **API `Radio` da Heltec** (`heltecautomation/Heltec ESP32 Dev-Boards`): é a da própria placa, com o
+  SX1262 do V3 já configurado. Ver a decisão 13.
+- **Versões fixas** (`espressif32@8.0.0`): uma atualização automática não quebra o build na véspera.
+- **Comportamento do nó:**
+  - STATUS a cada **10 s ±1 s** aleatório, para dois nós ligados juntos não ficarem colidindo.
+  - STATUS por exceção: mudança de DI na hora e variação de AI ≥ 2 % do fundo de escala.
+  - **Mudança de DI é repetida até o ACK do gateway**, com espera que dobra (1, 2, 4, 8, 10 s) para não
+    ocupar o canal se o gateway estiver desligado. STATUS periódico não pede ACK: o próximo chega em 10 s.
+  - AI em mV do campo (0–10 000): o nó já aplica o fator 3,2 do divisor da PCB.
+  - **Watchdog do loop** (`enableLoopWDT`): se o `loop()` travar por ~5 s, a placa reinicia (RNF09).
 - **Offline após 3 períodos sem mensagem (no gateway):** um pacote perdido isolado não gera alarme falso.
 
 ## 12. CI, CODEOWNERS e template de PR
 
-- **CI (GitHub Actions):** a cada push e PR compila os dois firmwares e roda os testes do protocolo e do
-  gateway. Quebrar o build de outro membro aparece antes do merge.
+- **CI (GitHub Actions):** a cada push e PR compila o firmware do nó e o do gateway. Quebrar o build de outro membro aparece antes do merge.
 - **CODEOWNERS:** cada pasta tem um dono que é chamado automaticamente para revisar.
 - **Template de PR:** pede "como foi testado" e "evidências", que vão direto para a apresentação.
 
-## 13. Troca para a RadioHead (23/10/2026)
+## 13. Troca da RadioHead pela biblioteca da Heltec (10/11/2026)
 
-O nó passou a usar a biblioteca **RadioHead** (`RH_SX126x` + `RHReliableDatagram`), na lib nova
-`firmware/lib/lora_link`. A implementação própria (`lora_protocol` + RadioLib) continua no repositório
-como plano B (`pio run -e heltec_v3_radiolib`).
+Em 23/10 o plano passou a usar a RadioHead (`RH_SX126x` + `RHReliableDatagram`). Ela só funcionou no
+Heltec V3 depois de três correções (espera do BUSY, DIO1 tratado fora da interrupção e TCXO). Em paralelo,
+o firmware feito com a API `Radio` da própria Heltec funcionou na bancada com nó e gateway, e virou o
+código principal.
 
-- **Por quê:** é mais fácil de justificar no relatório usar uma biblioteca consolidada do que manter
-  endereçamento, ACK e retransmissão escritos à mão. A RadioHead é usada há mais de 10 anos e entrega
-  isso pronto em `sendtoWait()` / `recvfromAck()`.
-- **O que a RadioHead faz:** cabeçalho de 4 bytes (destino, origem, id, flags), ACK automático,
-  retransmissão com timeout, descarte de repetidas. O CRC fica com o próprio rádio.
-- **O que continua nosso:** só o conteúdo. O primeiro byte do payload é o tipo da mensagem e o resto segue
-  a tabela "Tipos" de `docs/protocolo-lora.md`.
-- **Risco:** o driver `RH_SX126x` da RadioHead foi testado pelo autor em módulos NiceRF, Ra-01SC e
-  CubeCell, mas **não no ESP32-S3 nem no Heltec V3**, e há relato de falha de inicialização nessa placa
-  no fórum da Heltec. Por isso há o teste de bancada `ping_a` / `ping_b`. Se ele falhar, voltamos para a
-  versão RadioLib sem perder nada.
-- **Gateway migrado junto:** o rádio do gateway também usa a `lora_link` (endereço 0x00) e repassa ao Pi
-  quadros `[RSSI][origem][destino][id][tipo][corpo]`. A ponte em Python lê esse formato em
-  `serial_link.py`. O formato próprio antigo continua nos ambientes `heltec_v3_radiolib`.
-- **Telemetria também usa `sendtoWait`, sem retransmissão:** o filtro de duplicados da RadioHead compara o
-  id da mensagem, e só o `sendtoWait` gera um id novo a cada envio. Com `sendto` puro, telemetrias
-  seguidas teriam o mesmo id e seriam descartadas como repetidas.
+- **O que se ganhou:** nenhuma correção no driver do rádio; um protocolo pequeno e todo nosso, fácil de
+  explicar na arguição.
+- **O que fizemos à mão:** ACK (só para mudança de DI e comandos), repetição e descarte de duplicados.
+- **O código antigo** (`firmware/node`, `firmware/gateway-radio`, `lora_link`, `lora_protocol`) e a ponte
+  em Python foram apagados; ficam no histórico do git.
 
 ## Pendências conhecidas
 
 | Item | Situação | Responsável |
 | --- | --- | --- |
-| Pinos de DI, DO e I²C em `board_pins.h` | Provisórios até o esquemático fechar | Victor |
-| Tensão do TCXO do Heltec V3 (1,8 V) | Conferir na placa; se o rádio não iniciar, testar 1,6 V | Victor |
-| JOIN / JOIN_ACCEPT e endereço salvo na NVS | Não implementado; endereço fixo 0x01 | Victor e Fábio |
-| Teste de bancada da RadioHead no Heltec V3 (`ping_a` / `ping_b`) | A fazer; decide se seguimos com a RadioHead | Victor |
-| Tópicos `cmd` e `cmd/ack` no lora-bridge (RF10) | Envio pronto (`send_to_node`); falta ligar ao MQTT | Fábio |
-| Leitura do mapa de hardware de cada nó | Fixo em 4 DI / 2 DO até o JOIN existir | Fábio |
+| Node-RED lendo a serial do Heltec e publicando no MQTT | Não implementado; precisa mapear a serial no contêiner do Node-RED | Fábio e Bruno |
+| Calibração das AI (`AI_FATOR` em `pinos.h`) | Fator teórico 3,2; calibrar com 10,000 V no borne | Victor |
+| Monitor do 24 V (AIN2) | Não lido | Victor |
+| Diagnóstico (RF17) | Gateway já conta perdidos e `cmd_falhou`; falta erro de ADC e motivo do reset no JSON | Victor |
+| OTA (bônus) | Para depois | Victor |
 | Flows do Node-RED | Arquivo vazio | Bruno |
 | Gravação no InfluxDB e dashboards do Grafana | Não implementado | Lucas |

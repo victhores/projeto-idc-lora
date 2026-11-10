@@ -111,14 +111,16 @@ part("7 - Mecanica", "#FLG06", "power:PWR_FLAG", "PWR_FLAG", "", {"1": "VIN_RAW"
 
 # ---- 2. Heltec WiFi LoRa 32 V3 + I2C + expansao ------------------------
 B = "2 - Heltec V3, I2C e expansao"
-HELTEC_J2 = ["GND", "+5V_HELTEC", None, None, None, None, None, None, None, None, None, None,
-             "DO1_CTL", "DO2_CTL", None, None, "RS485_RO", "RS485_DI"]
+# Pinos de DI/DO iguais ao firmware validado na bancada (firmware/no-gateway/lib/protocolo/pinos.h):
+# DI1..DI4 = GPIO 47, 48, 33, 34 e DO1, DO2 = GPIO 4, 5.
+HELTEC_J2 = ["GND", "+5V_HELTEC", None, None, None, None, None, None, None, None,
+             "DI4_LOG", "DI3_LOG", "DI1_LOG", "DI2_LOG", None, None, "RS485_RO", "RS485_DI"]
 HELTEC_J2_NAMES = ["GND", "5V", "Ve", "Ve", "GPIO44/RX", "GPIO43/TX", "RST", "GPIO0/PRG",
                    "GPIO36/Vext", "GPIO35/LED", "GPIO34", "GPIO33", "GPIO47", "GPIO48",
                    "GPIO26", "GPIO21/OLED_RST", "GPIO20", "GPIO19"]
 HELTEC_J3 = ["GND", "+3V3", "+3V3", None, "EXP_IO46", "EXP_IO45", "I2C_SCL", "I2C_SDA",
              "RS485_DE", "EXP_IO39", None, None, "ADS_ALERT", "EXP_IO3",
-             "DI1_LOG", "DI2_LOG", "DI3_LOG", "DI4_LOG"]
+             "DO1_CTL", "DO2_CTL", None, None]
 HELTEC_J3_NAMES = ["GND", "3V3", "3V3", "GPIO37/ADC_Ctrl", "GPIO46", "GPIO45", "GPIO42",
                    "GPIO41", "GPIO40", "GPIO39", "GPIO38", "GPIO1/VBAT", "GPIO2", "GPIO3",
                    "GPIO4", "GPIO5", "GPIO6", "GPIO7"]

@@ -1,6 +1,6 @@
 #pragma once
 // Leitura das entradas analógicas pelo ADS1115, sem bloquear o loop().
-// Valores em mV; AI_ERRO (0xFFFF) quando o ADS não responde.
+// Valores em mV do campo (0..10 000, já com o divisor da PCB); AI_ERRO (0xFFFF) quando o ADS não responde.
 
 #include <Arduino.h>
 #include <protocolo.h>

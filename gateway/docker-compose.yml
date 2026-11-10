@@ -1,5 +1,6 @@
 # Servicos do gateway no Raspberry Pi 4. Subir com: docker compose up -d
-# O lora-bridge roda fora do Docker (systemd), por causa do acesso a serial USB.
+# O Node-RED le a serial USB do Heltec do gateway (JSON por linha, ver docs/protocolo-lora.md)
+# e publica no Mosquitto. Para isso o conteiner precisa da porta serial em 'devices:'.
 
 services:
   mosquitto:
