@@ -1,1 +1,1126 @@
-[]
+[
+    {
+        "id": "a1b2c3d4e5f60001",
+        "type": "tab",
+        "label": "Banco – exemplo (Lucas)",
+        "disabled": false,
+        "info": "Telas de exemplo lendo o PostgreSQL do projeto (docs/guia-dashboard.md).\nConexao pelas variaveis PGHOST, PGPORT, PGDATABASE, PGUSER e PGPASSWORD.",
+        "env": []
+    },
+    {
+        "id": "c0ffee0000000001",
+        "type": "postgreSQLConfig",
+        "name": "Banco do projeto (variáveis PG*)",
+        "host": "PGHOST",
+        "hostFieldType": "env",
+        "port": "PGPORT",
+        "portFieldType": "env",
+        "database": "PGDATABASE",
+        "databaseFieldType": "env",
+        "ssl": "false",
+        "sslFieldType": "bool",
+        "applicationName": "node-red-dashboard",
+        "applicationNameType": "str",
+        "max": "10",
+        "maxFieldType": "num",
+        "idle": "1000",
+        "idleFieldType": "num",
+        "connectionTimeout": "10000",
+        "connectionTimeoutFieldType": "num",
+        "user": "",
+        "userFieldType": "env",
+        "userEnv": "PGUSER",
+        "password": "",
+        "passwordFieldType": "env",
+        "passwordEnv": "PGPASSWORD"
+    },
+    {
+        "id": "d0d0d0d000000001",
+        "type": "ui-base",
+        "name": "Supervisão IdC",
+        "path": "/dashboard",
+        "appIcon": "",
+        "includeClientData": true,
+        "acceptsClientConfig": [
+            "ui-notification",
+            "ui-control"
+        ],
+        "showPathInSidebar": false,
+        "headerContent": "page",
+        "navigationStyle": "default",
+        "titleBarStyle": "default",
+        "showReconnectNotification": true,
+        "notificationDisplayTime": 1,
+        "showDisconnectNotification": true,
+        "allowInstall": false
+    },
+    {
+        "id": "d0d0d0d000000002",
+        "type": "ui-theme",
+        "name": "Tema IdC",
+        "colors": {
+            "surface": "#ffffff",
+            "primary": "#1d4e89",
+            "bgPage": "#f5f7fa",
+            "groupBg": "#ffffff",
+            "groupOutline": "#d9d9e0"
+        },
+        "sizes": {
+            "density": "default",
+            "pagePadding": "12px",
+            "groupGap": "12px",
+            "groupBorderRadius": "4px",
+            "widgetGap": "12px"
+        }
+    },
+    {
+        "id": "d0d0d0d000000101",
+        "type": "ui-page",
+        "name": "Visão geral",
+        "ui": "d0d0d0d000000001",
+        "path": "/visao-geral",
+        "icon": "view-dashboard",
+        "layout": "grid",
+        "theme": "d0d0d0d000000002",
+        "breakpoints": [
+            {
+                "name": "Default",
+                "px": 0,
+                "cols": 3
+            },
+            {
+                "name": "Tablet",
+                "px": 576,
+                "cols": 6
+            },
+            {
+                "name": "Small Desktop",
+                "px": 768,
+                "cols": 9
+            },
+            {
+                "name": "Desktop",
+                "px": 1024,
+                "cols": 12
+            }
+        ],
+        "tabs": [],
+        "order": 1,
+        "className": "",
+        "visible": "true",
+        "disabled": "false"
+    },
+    {
+        "id": "d0d0d0d000000102",
+        "type": "ui-page",
+        "name": "Nó",
+        "ui": "d0d0d0d000000001",
+        "path": "/no",
+        "icon": "chip",
+        "layout": "grid",
+        "theme": "d0d0d0d000000002",
+        "breakpoints": [
+            {
+                "name": "Default",
+                "px": 0,
+                "cols": 3
+            },
+            {
+                "name": "Tablet",
+                "px": 576,
+                "cols": 6
+            },
+            {
+                "name": "Small Desktop",
+                "px": 768,
+                "cols": 9
+            },
+            {
+                "name": "Desktop",
+                "px": 1024,
+                "cols": 12
+            }
+        ],
+        "tabs": [],
+        "order": 2,
+        "className": "",
+        "visible": "true",
+        "disabled": "false"
+    },
+    {
+        "id": "d0d0d0d000000103",
+        "type": "ui-page",
+        "name": "Cadastro",
+        "ui": "d0d0d0d000000001",
+        "path": "/cadastro",
+        "icon": "pencil",
+        "layout": "grid",
+        "theme": "d0d0d0d000000002",
+        "breakpoints": [
+            {
+                "name": "Default",
+                "px": 0,
+                "cols": 3
+            },
+            {
+                "name": "Tablet",
+                "px": 576,
+                "cols": 6
+            },
+            {
+                "name": "Small Desktop",
+                "px": 768,
+                "cols": 9
+            },
+            {
+                "name": "Desktop",
+                "px": 1024,
+                "cols": 12
+            }
+        ],
+        "tabs": [],
+        "order": 3,
+        "className": "",
+        "visible": "true",
+        "disabled": "false"
+    },
+    {
+        "id": "d0d0d0d000000201",
+        "type": "ui-group",
+        "name": "Estado dos nós",
+        "page": "d0d0d0d000000101",
+        "width": "12",
+        "height": "1",
+        "order": 1,
+        "showTitle": true,
+        "className": "",
+        "visible": true,
+        "disabled": false,
+        "groupType": "default",
+        "keepLoaded": false,
+        "tab": ""
+    },
+    {
+        "id": "d0d0d0d000000202",
+        "type": "ui-group",
+        "name": "Diagnóstico (últimas 24 h)",
+        "page": "d0d0d0d000000101",
+        "width": "12",
+        "height": "1",
+        "order": 2,
+        "showTitle": true,
+        "className": "",
+        "visible": true,
+        "disabled": false,
+        "groupType": "default",
+        "keepLoaded": false,
+        "tab": ""
+    },
+    {
+        "id": "d0d0d0d000000203",
+        "type": "ui-group",
+        "name": "Selecionar nó",
+        "page": "d0d0d0d000000102",
+        "width": "12",
+        "height": "1",
+        "order": 1,
+        "showTitle": true,
+        "className": "",
+        "visible": true,
+        "disabled": false,
+        "groupType": "default",
+        "keepLoaded": false,
+        "tab": ""
+    },
+    {
+        "id": "d0d0d0d000000204",
+        "type": "ui-group",
+        "name": "Valores atuais",
+        "page": "d0d0d0d000000102",
+        "width": "4",
+        "height": "1",
+        "order": 2,
+        "showTitle": true,
+        "className": "",
+        "visible": true,
+        "disabled": false,
+        "groupType": "default",
+        "keepLoaded": false,
+        "tab": ""
+    },
+    {
+        "id": "d0d0d0d000000205",
+        "type": "ui-group",
+        "name": "Tendência das analógicas (última hora)",
+        "page": "d0d0d0d000000102",
+        "width": "8",
+        "height": "1",
+        "order": 3,
+        "showTitle": true,
+        "className": "",
+        "visible": true,
+        "disabled": false,
+        "groupType": "default",
+        "keepLoaded": false,
+        "tab": ""
+    },
+    {
+        "id": "d0d0d0d000000206",
+        "type": "ui-group",
+        "name": "Editar canal",
+        "page": "d0d0d0d000000103",
+        "width": "4",
+        "height": "1",
+        "order": 1,
+        "showTitle": true,
+        "className": "",
+        "visible": true,
+        "disabled": false,
+        "groupType": "default",
+        "keepLoaded": false,
+        "tab": ""
+    },
+    {
+        "id": "d0d0d0d000000207",
+        "type": "ui-group",
+        "name": "Canais cadastrados",
+        "page": "d0d0d0d000000103",
+        "width": "8",
+        "height": "1",
+        "order": 2,
+        "showTitle": true,
+        "className": "",
+        "visible": true,
+        "disabled": false,
+        "groupType": "default",
+        "keepLoaded": false,
+        "tab": ""
+    },
+    {
+        "id": "b000010000000000",
+        "type": "comment",
+        "z": "a1b2c3d4e5f60001",
+        "x": 260,
+        "y": 60,
+        "wires": [
+            []
+        ],
+        "name": "Visão geral: estado (RF13) e diagnóstico (RF17)",
+        "info": "Consulta as views v_estado_no e v_diagnostico_no."
+    },
+    {
+        "id": "b000020000000000",
+        "type": "inject",
+        "z": "a1b2c3d4e5f60001",
+        "x": 130,
+        "y": 100,
+        "wires": [
+            [
+                "b000030000000000"
+            ]
+        ],
+        "name": "a cada 5 s",
+        "props": [],
+        "repeat": "5",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "2",
+        "topic": ""
+    },
+    {
+        "id": "b000030000000000",
+        "type": "postgresql",
+        "z": "a1b2c3d4e5f60001",
+        "x": 330,
+        "y": 100,
+        "wires": [
+            [
+                "b000040000000000"
+            ]
+        ],
+        "name": "v_estado_no",
+        "query": "SELECT no_id, coalesce(nome, '(sem nome)') AS nome, online, ultimo_contato, rssi, uptime_s\nFROM v_estado_no\nORDER BY no_id;",
+        "postgreSQLConfig": "c0ffee0000000001",
+        "split": false,
+        "rowsPerMsg": 1,
+        "outputs": 1
+    },
+    {
+        "id": "b000040000000000",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "x": 540,
+        "y": 100,
+        "wires": [
+            [
+                "b000050000000000"
+            ]
+        ],
+        "name": "formatar estado",
+        "func": "const quando = (ts) => ts ? new Date(ts).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '—';\nmsg.payload = msg.payload.map(r => ({\n    'Nó': r.no_id,\n    'Nome': r.nome,\n    'Estado': r.online ? 'online' : 'offline',\n    'Último contato': quando(r.ultimo_contato),\n    'RSSI (dBm)': r.rssi ?? '—',\n    'Ligado há (min)': r.uptime_s == null ? '—' : Math.floor(r.uptime_s / 60),\n}));\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "b000050000000000",
+        "type": "ui-table",
+        "z": "a1b2c3d4e5f60001",
+        "x": 750,
+        "y": 100,
+        "wires": [
+            []
+        ],
+        "group": "d0d0d0d000000201",
+        "name": "tabela estado",
+        "label": "",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "maxrows": 0,
+        "passthru": false,
+        "autocols": true,
+        "showSearch": false,
+        "deselect": true,
+        "selectionType": "none",
+        "columns": null,
+        "mobileBreakpoint": "sm",
+        "mobileBreakpointType": "defaults",
+        "action": "replace",
+        "className": ""
+    },
+    {
+        "id": "b000060000000000",
+        "type": "inject",
+        "z": "a1b2c3d4e5f60001",
+        "x": 130,
+        "y": 160,
+        "wires": [
+            [
+                "b000070000000000"
+            ]
+        ],
+        "name": "a cada 30 s",
+        "props": [],
+        "repeat": "30",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "2",
+        "topic": ""
+    },
+    {
+        "id": "b000070000000000",
+        "type": "postgresql",
+        "z": "a1b2c3d4e5f60001",
+        "x": 330,
+        "y": 160,
+        "wires": [
+            [
+                "b000080000000000"
+            ]
+        ],
+        "name": "v_diagnostico_no",
+        "query": "SELECT no_id, coalesce(nome, '(sem nome)') AS nome, leituras_24h, rssi_medio_24h,\n       quedas_24h, reinicios_24h\nFROM v_diagnostico_no\nORDER BY no_id;",
+        "postgreSQLConfig": "c0ffee0000000001",
+        "split": false,
+        "rowsPerMsg": 1,
+        "outputs": 1
+    },
+    {
+        "id": "b000080000000000",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "x": 540,
+        "y": 160,
+        "wires": [
+            [
+                "b000090000000000"
+            ]
+        ],
+        "name": "formatar diagnóstico",
+        "func": "msg.payload = msg.payload.map(r => ({\n    'Nó': r.no_id,\n    'Nome': r.nome,\n    'Leituras': Number(r.leituras_24h),\n    'RSSI médio (dBm)': r.rssi_medio_24h ?? '—',\n    'Quedas': Number(r.quedas_24h),\n    'Reinícios': Number(r.reinicios_24h),\n}));\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "b000090000000000",
+        "type": "ui-table",
+        "z": "a1b2c3d4e5f60001",
+        "x": 750,
+        "y": 160,
+        "wires": [
+            []
+        ],
+        "group": "d0d0d0d000000202",
+        "name": "tabela diagnóstico",
+        "label": "",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "maxrows": 0,
+        "passthru": false,
+        "autocols": true,
+        "showSearch": false,
+        "deselect": true,
+        "selectionType": "none",
+        "columns": null,
+        "mobileBreakpoint": "sm",
+        "mobileBreakpointType": "defaults",
+        "action": "replace",
+        "className": ""
+    },
+    {
+        "id": "b0000a0000000000",
+        "type": "comment",
+        "z": "a1b2c3d4e5f60001",
+        "x": 300,
+        "y": 260,
+        "wires": [
+            []
+        ],
+        "name": "Página do nó: canais do cadastro (RF11) e tendência (RF16)",
+        "info": "O nó escolhido fica em flow.no_selecionado. Views v_estado_canal e v_leitura."
+    },
+    {
+        "id": "b0000b0000000000",
+        "type": "inject",
+        "z": "a1b2c3d4e5f60001",
+        "x": 150,
+        "y": 300,
+        "wires": [
+            [
+                "b0000c0000000000"
+            ]
+        ],
+        "name": "lista de nós (30 s)",
+        "props": [],
+        "repeat": "30",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "2",
+        "topic": ""
+    },
+    {
+        "id": "b0000c0000000000",
+        "type": "postgresql",
+        "z": "a1b2c3d4e5f60001",
+        "x": 360,
+        "y": 300,
+        "wires": [
+            [
+                "b0000d0000000000"
+            ]
+        ],
+        "name": "nós cadastrados",
+        "query": "SELECT id, coalesce(nome, '') AS nome FROM no ORDER BY id;",
+        "postgreSQLConfig": "c0ffee0000000001",
+        "split": false,
+        "rowsPerMsg": 1,
+        "outputs": 1
+    },
+    {
+        "id": "b0000d0000000000",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "x": 570,
+        "y": 300,
+        "wires": [
+            [
+                "b0000e0000000000"
+            ]
+        ],
+        "name": "montar opções",
+        "func": "const nos = msg.payload;\nif (!flow.get('no_selecionado') && nos.length) flow.set('no_selecionado', nos[0].id);\nmsg.options = nos.map(r => ({ label: r.nome ? `${r.id} – ${r.nome}` : r.id, value: r.id }));\nmsg.payload = flow.get('no_selecionado');\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "b0000e0000000000",
+        "type": "ui-dropdown",
+        "z": "a1b2c3d4e5f60001",
+        "x": 780,
+        "y": 300,
+        "wires": [
+            [
+                "b0000f0000000000"
+            ]
+        ],
+        "group": "d0d0d0d000000203",
+        "name": "escolher nó",
+        "label": "Nó",
+        "tooltip": "",
+        "order": 1,
+        "width": "4",
+        "height": "1",
+        "passthru": false,
+        "multiple": false,
+        "chips": false,
+        "clearable": false,
+        "options": [],
+        "payload": "",
+        "topic": "topic",
+        "topicType": "msg",
+        "className": "",
+        "typeIsComboBox": true,
+        "msgTrigger": "onChange"
+    },
+    {
+        "id": "b0000f0000000000",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "x": 990,
+        "y": 300,
+        "wires": [
+            [
+                "b000110000000000",
+                "b000160000000000"
+            ]
+        ],
+        "name": "guardar nó escolhido",
+        "func": "flow.set('no_selecionado', msg.payload);\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "b000100000000000",
+        "type": "inject",
+        "z": "a1b2c3d4e5f60001",
+        "x": 130,
+        "y": 360,
+        "wires": [
+            [
+                "b000110000000000"
+            ]
+        ],
+        "name": "a cada 5 s",
+        "props": [],
+        "repeat": "5",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "2",
+        "topic": ""
+    },
+    {
+        "id": "b000110000000000",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "x": 330,
+        "y": 360,
+        "wires": [
+            [
+                "b000120000000000"
+            ]
+        ],
+        "name": "parâmetro: nó",
+        "func": "const no = flow.get('no_selecionado');\nif (!no) return null;\nmsg.params = [no];\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "b000120000000000",
+        "type": "postgresql",
+        "z": "a1b2c3d4e5f60001",
+        "x": 540,
+        "y": 360,
+        "wires": [
+            [
+                "b000130000000000"
+            ]
+        ],
+        "name": "v_estado_canal",
+        "query": "SELECT canal, tipo, nome, valor, unidade\nFROM v_estado_canal\nWHERE no_id = $1\nORDER BY canal;",
+        "postgreSQLConfig": "c0ffee0000000001",
+        "split": false,
+        "rowsPerMsg": 1,
+        "outputs": 1
+    },
+    {
+        "id": "b000130000000000",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "x": 750,
+        "y": 360,
+        "wires": [
+            [
+                "b000140000000000"
+            ]
+        ],
+        "name": "formatar canais",
+        "func": "msg.payload = msg.payload.map(r => ({\n    'Canal': r.canal,\n    'Nome': r.nome,\n    'Valor': r.valor == null ? '—'\n        : r.tipo === 'ai' ? `${r.valor.toFixed(1)} ${r.unidade || ''}`\n        : (r.valor ? 'ligado' : 'desligado'),\n}));\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "b000140000000000",
+        "type": "ui-table",
+        "z": "a1b2c3d4e5f60001",
+        "x": 950,
+        "y": 360,
+        "wires": [
+            []
+        ],
+        "group": "d0d0d0d000000204",
+        "name": "tabela canais",
+        "label": "",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "maxrows": 0,
+        "passthru": false,
+        "autocols": true,
+        "showSearch": false,
+        "deselect": true,
+        "selectionType": "none",
+        "columns": null,
+        "mobileBreakpoint": "sm",
+        "mobileBreakpointType": "defaults",
+        "action": "replace",
+        "className": ""
+    },
+    {
+        "id": "b000150000000000",
+        "type": "inject",
+        "z": "a1b2c3d4e5f60001",
+        "x": 130,
+        "y": 420,
+        "wires": [
+            [
+                "b000160000000000"
+            ]
+        ],
+        "name": "a cada 15 s",
+        "props": [],
+        "repeat": "15",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "2",
+        "topic": ""
+    },
+    {
+        "id": "b000160000000000",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "x": 330,
+        "y": 420,
+        "wires": [
+            [
+                "b000170000000000"
+            ]
+        ],
+        "name": "parâmetro: nó",
+        "func": "const no = flow.get('no_selecionado');\nif (!no) return null;\nmsg.params = [no];\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "b000170000000000",
+        "type": "postgresql",
+        "z": "a1b2c3d4e5f60001",
+        "x": 540,
+        "y": 420,
+        "wires": [
+            [
+                "b000180000000000"
+            ]
+        ],
+        "name": "v_leitura (1 h)",
+        "query": "SELECT ts, nome, unidade, valor\nFROM v_leitura\nWHERE no_id = $1 AND tipo = 'ai' AND ts > now() - interval '1 hour'\nORDER BY ts;",
+        "postgreSQLConfig": "c0ffee0000000001",
+        "split": false,
+        "rowsPerMsg": 1,
+        "outputs": 1
+    },
+    {
+        "id": "b000180000000000",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "x": 750,
+        "y": 420,
+        "wires": [
+            [
+                "b000190000000000"
+            ]
+        ],
+        "name": "pontos do gráfico",
+        "func": "msg.payload = msg.payload.map(r => ({\n    x: new Date(r.ts).getTime(),\n    y: Math.round(r.valor * 100) / 100,\n    serie: r.unidade ? `${r.nome} (${r.unidade})` : r.nome,\n}));\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "b000190000000000",
+        "type": "ui-chart",
+        "z": "a1b2c3d4e5f60001",
+        "x": 950,
+        "y": 420,
+        "wires": [
+            []
+        ],
+        "group": "d0d0d0d000000205",
+        "name": "tendência",
+        "label": "",
+        "order": 1,
+        "chartType": "line",
+        "category": "serie",
+        "categoryType": "property",
+        "xAxisLabel": "",
+        "xAxisProperty": "x",
+        "xAxisPropertyType": "property",
+        "xAxisType": "time",
+        "xAxisFormat": "",
+        "xAxisFormatType": "auto",
+        "xmin": "",
+        "xmax": "",
+        "yAxisLabel": "",
+        "yAxisProperty": "y",
+        "yAxisPropertyType": "property",
+        "ymin": "",
+        "ymax": "",
+        "bins": 10,
+        "action": "replace",
+        "stackSeries": false,
+        "pointShape": "circle",
+        "pointRadius": "2",
+        "showLegend": true,
+        "removeOlder": "1",
+        "removeOlderUnit": "3600",
+        "removeOlderPoints": "",
+        "colors": [
+            "#0095FF",
+            "#FF0000",
+            "#FF7F0E",
+            "#2CA02C",
+            "#A347E1",
+            "#D62728",
+            "#FF9896",
+            "#9467BD",
+            "#C5B0D5"
+        ],
+        "textColor": [
+            "#666666"
+        ],
+        "textColorDefault": true,
+        "gridColor": [
+            "#e5e5e5"
+        ],
+        "gridColorDefault": true,
+        "width": "8",
+        "height": "6",
+        "className": "",
+        "interpolation": "linear"
+    },
+    {
+        "id": "b0001a0000000000",
+        "type": "comment",
+        "z": "a1b2c3d4e5f60001",
+        "x": 310,
+        "y": 520,
+        "wires": [
+            []
+        ],
+        "name": "Cadastro: editar nome, unidade e descrição de um canal (RF12)",
+        "info": "O usuário 'dashboard' só tem permissão de UPDATE em colunas de no e canal."
+    },
+    {
+        "id": "b0001b0000000000",
+        "type": "ui-form",
+        "z": "a1b2c3d4e5f60001",
+        "x": 150,
+        "y": 570,
+        "wires": [
+            [
+                "b0001c0000000000"
+            ]
+        ],
+        "name": "editar canal",
+        "group": "d0d0d0d000000206",
+        "label": "",
+        "order": 1,
+        "width": "0",
+        "height": "0",
+        "options": [
+            {
+                "label": "Nó (ex.: 03)",
+                "key": "no",
+                "type": "text",
+                "required": true,
+                "rows": null
+            },
+            {
+                "label": "Canal (di0..di3, do0, do1, ai0, ai1)",
+                "key": "canal",
+                "type": "text",
+                "required": true,
+                "rows": null
+            },
+            {
+                "label": "Nome",
+                "key": "nome",
+                "type": "text",
+                "required": true,
+                "rows": null
+            },
+            {
+                "label": "Unidade",
+                "key": "unidade",
+                "type": "text",
+                "required": false,
+                "rows": null
+            },
+            {
+                "label": "Descrição",
+                "key": "descricao",
+                "type": "text",
+                "required": false,
+                "rows": null
+            }
+        ],
+        "formValue": {
+            "no": "",
+            "canal": "",
+            "nome": "",
+            "unidade": "",
+            "descricao": ""
+        },
+        "payload": "",
+        "submit": "Salvar",
+        "cancel": "Limpar",
+        "resetOnSubmit": false,
+        "topic": "topic",
+        "topicType": "msg",
+        "splitLayout": "",
+        "className": "",
+        "passthru": false,
+        "dropdownOptions": []
+    },
+    {
+        "id": "b0001c0000000000",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "x": 360,
+        "y": 570,
+        "wires": [
+            [
+                "b0001d0000000000"
+            ]
+        ],
+        "name": "montar UPDATE",
+        "func": "const f = msg.payload;\nmsg.params = [env.get('GATEWAY_ID') || 'gw1', String(f.no).trim(), String(f.canal).trim().toLowerCase(),\n              f.nome, f.unidade || '', f.descricao || ''];\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "b0001d0000000000",
+        "type": "postgresql",
+        "z": "a1b2c3d4e5f60001",
+        "x": 560,
+        "y": 570,
+        "wires": [
+            [
+                "b0001e0000000000"
+            ]
+        ],
+        "name": "UPDATE canal",
+        "query": "UPDATE canal\n   SET nome = $4, unidade = NULLIF($5, ''), descricao = NULLIF($6, '')\n WHERE gateway_id = $1 AND no_id = $2 AND canal = $3\nRETURNING canal;",
+        "postgreSQLConfig": "c0ffee0000000001",
+        "split": false,
+        "rowsPerMsg": 1,
+        "outputs": 1
+    },
+    {
+        "id": "b0001e0000000000",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "x": 760,
+        "y": 570,
+        "wires": [
+            [
+                "b0001f0000000000",
+                "b000230000000000"
+            ]
+        ],
+        "name": "resultado",
+        "func": "msg.payload = msg.payload.length ? 'Canal atualizado.' : 'Canal não encontrado: confira o nó e o canal.';\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "b0001f0000000000",
+        "type": "ui-notification",
+        "z": "a1b2c3d4e5f60001",
+        "x": 970,
+        "y": 570,
+        "wires": [],
+        "ui": "d0d0d0d000000001",
+        "position": "top right",
+        "colorDefault": true,
+        "color": null,
+        "displayTime": "4",
+        "showCountdown": true,
+        "outputs": 0,
+        "allowDismiss": true,
+        "dismissText": "Fechar",
+        "allowConfirm": false,
+        "confirmText": "OK",
+        "raw": false,
+        "className": "",
+        "name": "aviso"
+    },
+    {
+        "id": "b000200000000000",
+        "type": "catch",
+        "z": "a1b2c3d4e5f60001",
+        "x": 560,
+        "y": 620,
+        "wires": [
+            [
+                "b000210000000000"
+            ]
+        ],
+        "name": "erros do banco",
+        "scope": null,
+        "uncaught": false
+    },
+    {
+        "id": "b000210000000000",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "x": 760,
+        "y": 620,
+        "wires": [
+            [
+                "b0001f0000000000"
+            ]
+        ],
+        "name": "mensagem de erro",
+        "func": "msg.payload = 'Erro no banco: ' + msg.error.message;\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "b000220000000000",
+        "type": "inject",
+        "z": "a1b2c3d4e5f60001",
+        "x": 130,
+        "y": 680,
+        "wires": [
+            [
+                "b000230000000000"
+            ]
+        ],
+        "name": "a cada 30 s",
+        "props": [],
+        "repeat": "30",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "2",
+        "topic": ""
+    },
+    {
+        "id": "b000230000000000",
+        "type": "postgresql",
+        "z": "a1b2c3d4e5f60001",
+        "x": 360,
+        "y": 680,
+        "wires": [
+            [
+                "b000240000000000"
+            ]
+        ],
+        "name": "canais cadastrados",
+        "query": "SELECT no_id, canal, nome, unidade, descricao\nFROM canal\nORDER BY no_id, canal;",
+        "postgreSQLConfig": "c0ffee0000000001",
+        "split": false,
+        "rowsPerMsg": 1,
+        "outputs": 1
+    },
+    {
+        "id": "b000240000000000",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "x": 570,
+        "y": 680,
+        "wires": [
+            [
+                "b000250000000000"
+            ]
+        ],
+        "name": "formatar cadastro",
+        "func": "msg.payload = msg.payload.map(r => ({\n    'Nó': r.no_id, 'Canal': r.canal, 'Nome': r.nome,\n    'Unidade': r.unidade || '', 'Descrição': r.descricao || '',\n}));\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "b000250000000000",
+        "type": "ui-table",
+        "z": "a1b2c3d4e5f60001",
+        "x": 780,
+        "y": 680,
+        "wires": [
+            []
+        ],
+        "group": "d0d0d0d000000207",
+        "name": "tabela cadastro",
+        "label": "",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "maxrows": 0,
+        "passthru": false,
+        "autocols": true,
+        "showSearch": true,
+        "deselect": true,
+        "selectionType": "none",
+        "columns": null,
+        "mobileBreakpoint": "sm",
+        "mobileBreakpointType": "defaults",
+        "action": "replace",
+        "className": ""
+    }
+]

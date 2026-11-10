@@ -1,0 +1,22 @@
+[project]
+name = "db-writer"
+version = "0.1.0"
+description = "Grava no PostgreSQL as mensagens MQTT do gateway (historico, RF16)"
+requires-python = ">=3.10"
+dependencies = ["paho-mqtt>=2.0", "psycopg[binary]>=3.1"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+db-writer = "db_writer.main:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]

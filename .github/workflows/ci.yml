@@ -39,5 +39,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e "gateway/lora-bridge[dev]"
+      - run: pip install -e "gateway/lora-bridge[dev]" -e "gateway/db-writer[dev]"
       - run: pytest gateway/lora-bridge
+      - run: pytest gateway/db-writer
