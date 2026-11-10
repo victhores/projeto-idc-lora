@@ -32,6 +32,22 @@ jobs:
         if: matrix.project == 'node'
         run: pio test -d firmware/node -e native
 
+  firmware-no-gateway:
+    # Codigo validado na bancada (no + gateway num so projeto PlatformIO)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-no-gateway-${{ hashFiles('firmware/no-gateway/platformio.ini') }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install platformio
+      - name: Compilar no e gateway
+        run: pio run -d firmware/no-gateway -e node -e gateway
+
   gateway:
     runs-on: ubuntu-latest
     steps:
