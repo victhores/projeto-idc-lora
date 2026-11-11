@@ -17,7 +17,7 @@
 
 #define ENLACE_VERSAO 1          // versão do formato das linhas (docs/enlace-modem-pi.md)
 
-// Pinos da UART para o Pi. Na V3 ficam no conector J3, lado a lado, e no gateway estão livres
+// Pinos da UART para o Pi (marcados 47 e 48 na serigrafia da V3). No gateway estão livres
 // (no nó eles são DI1/DI2, mas o gateway não usa a PCB do nó).
 #ifndef ENLACE_UART_RX
 #define ENLACE_UART_RX 48        // recebe do GPIO14 (TXD) do Pi

@@ -12,15 +12,16 @@ professor costuma perguntar "por que não X?".
 | 2 | LoRa ponto a ponto com protocolo próprio | LoRaWAN / The Things Network | Precisamos de comandos rápidos do gateway para o nó; LoRaWAN classe A não entrega isso |
 | 3 | Pacote binário compacto (STATUS de 16 bytes) | JSON pelo rádio | Cada byte custa tempo no ar; em JSON o pacote ficaria mais de 4 vezes maior |
 | 4 | Um só projeto PlatformIO para nó e gateway, com `lib/protocolo` comum | Projetos separados com o protocolo copiado | Nó e gateway compilam o mesmo `protocolo.h`, então não há como discordarem |
-| 5 | Heltec V3 como rádio do gateway, ligado ao Pi por USB | Módulo LoRa no SPI do Pi (HAT) | Mesma placa dos nós, sem driver de rádio no Linux |
-| 6 | JSON por linha na serial | Binário com COBS | O Node-RED lê direto, e dá para testar e depurar no monitor serial |
-| 7 | Lógica de rede no firmware do gateway; Node-RED no Pi faz serial ↔ MQTT | Ponte em Python (systemd) | Um programa a menos no Pi; a lógica já roda e foi validada na bancada |
+| 5 | Heltec V3 como rádio do gateway, ligado ao Pi por UART (USB na bancada) | Módulo LoRa no SPI do Pi (HAT) | Mesma placa dos nós, sem driver de rádio no Linux |
+| 6 | Linhas de texto com CRC (`$TIPO,...*CRC`) entre modem e Pi | JSON sem CRC / binário com COBS | Legível no monitor serial, e byte corrompido nunca vira dado |
+| 7 | ~~Lógica de rede no firmware do gateway~~ → substituída pela 14 | | |
 | 8 | MQTT como contrato entre gateway e nuvem | Dashboard lendo a serial direto, sem broker | Vale 2 pontos e separa as partes da equipe |
 | 9 | Docker Compose no Pi | Instalação manual de cada serviço | Sobe tudo com um comando, em versões fixas |
 | 10 | InfluxDB + Grafana | MySQL / SQLite | Banco feito para séries temporais, com gráficos prontos |
 | 11 | PlatformIO + Arduino + API `Radio` da Heltec | RadioHead / RadioLib / ESP-IDF puro | É a biblioteca da própria placa, e funcionou na bancada |
 | 12 | CI, CODEOWNERS e template de PR | Commits direto na `main` | Git é obrigatório e o histórico prova quem fez o quê |
 | 13 | Biblioteca da Heltec em vez da RadioHead | RadioHead com correções | Funcionou na bancada sem mexer no driver do rádio |
+| 14 | Gateway = modem LoRa transparente; serviço `lora-ponte` no Pi faz a rede e o MQTT; Node-RED só MQTT | Lógica no firmware do gateway + Node-RED lendo a serial | O gateway não precisa saber de DI/DO/AI; lógica testável no PC; enlace vigiado com alarme |
 
 ## 1. Monorepo
 
@@ -73,20 +74,26 @@ Cabeçalho de 6 bytes + corpo + CRC de 2 bytes. Um STATUS inteiro tem 16 bytes. 
 - **Alternativa:** uma biblioteca de protocolo espelhada em Python. Ficou desnecessária quando a
   lógica de rede foi para o firmware do gateway (decisão 7).
 
-## 5. Heltec V3 como rádio do gateway, via USB
+## 5. Heltec V3 como rádio do gateway, via UART (USB na bancada)
 
 - **Por quê:** é a mesma placa e a mesma camada de rádio dos nós, então o que funciona no nó funciona
   no gateway. Um módulo LoRa no SPI do Pi exigiria um driver Linux para o SX1262 e fiação extra.
-- **Bônus:** o Pi pode ser trocado por um notebook para testes, porque basta uma porta USB.
+- **Bônus:** o Pi pode ser trocado por um notebook para testes, porque o modem também fala pela USB.
+- **Na versão final** o modem fica na caixa do Pi, ligado por fios fixos na UART (GPIO14/15), sem o
+  conector USB, que é o ponto fraco mecânico. Ver a decisão 14.
 
-## 6. JSON por linha na serial
+## 6. Linhas de texto com CRC entre modem e Pi (11/11/2026)
 
-- **Por quê:** o Node-RED lê linhas JSON direto (nó `serial in` + `json`), e qualquer um vê o tráfego
-  no monitor serial. Linhas com `#` são depuração e são ignoradas.
-- **Alternativa:** binário com COBS. Economiza bytes, mas a serial USB a 115200 tem folga de sobra e
-  exigiria um decodificador no Pi.
+Antes era JSON por linha (gateway legado). Agora cada linha é `$TIPO,campos*CRC`
+([`enlace-modem-pi.md`](enlace-modem-pi.md)).
 
-## 7. Lógica de rede no gateway, Node-RED no Pi
+- **Por quê:** continua legível no monitor serial, mas cada linha tem CRC-16. Um mau contato pode
+  corromper bytes; com o CRC a linha é descartada e contada, nunca vira um valor errado no dashboard.
+  As mensagens do bootloader do ESP32 também são ignoradas (não começam com `$`).
+- **Alternativa:** binário com COBS. Economiza bytes, mas a 115200 baud há folga de sobra e o binário
+  não dá para ler nem digitar no monitor serial.
+
+## 7. Lógica de rede no gateway, Node-RED no Pi (substituída pela decisão 14)
 
 O Heltec do gateway valida, descarta duplicados, conta perdidos, detecta offline, confirma mudanças de
 DI e cuida da fila de comandos (3 tentativas, RF10). Cada mensagem vira uma linha JSON com o `node`
@@ -163,14 +170,41 @@ código principal.
 - **O código antigo** (`firmware/node`, `firmware/gateway-radio`, `lora_link`, `lora_protocol`) e a ponte
   em Python foram apagados; ficam no histórico do git.
 
+## 14. Gateway como modem LoRa e serviço lora-ponte no Pi (11/11/2026)
+
+O Victor quer que "os nós conversem com o Node-RED" e que o gateway sirva só para dar alcance (o Pi não
+tem rádio LoRa). Ficou assim:
+
+- **Heltec do gateway = modem:** repassa todo quadro com `NET_ID` e CRC certos, com RSSI/SNR, e
+  transmite o que o Pi mandar. Não conhece DI, DO, AI nem a tabela de nós.
+- **`lora-ponte` (Python, systemd) no Pi = "servidor de rede":** decodifica, ACK, duplicados,
+  offline, fila de comandos, MQTT por nó.
+- **Node-RED só MQTT.**
+
+- **Por quê:** é o desenho do LoRaWAN (gateway que repassa + servidor de rede). Um nó com sensor novo
+  muda só o `lora-ponte`, nunca o firmware do gateway. A lógica de rede ganhou testes automáticos no PC
+  e um simulador para desenvolver sem placas. O Node-RED deixa de depender de nó de serial e de mapear
+  a porta no contêiner.
+- **Meio físico:** UART pelos pinos (GPIO14/15 do Pi ↔ 48/47 do Heltec), com Heltec e Pi na mesma caixa.
+  A USB continua funcionando para bancada, e o Wi-Fi (UDP) existe como plano B e canal redundante
+  (ambiente `gateway_wifi`). O modem fala por todos os canais ao mesmo tempo.
+- **Mau contato:** heartbeat de 1 s nos dois sentidos; sem ele por 3,5 s o Pi publica o alarme
+  `gateway/enlace` (`ok: false`), reabre a porta sozinho e, se houver outro canal, passa a usá-lo.
+  Opcional: reset do modem pelo GPIO17.
+- **Custo:** o ACK da DI passa a ser gerado no Pi (alguns milissegundos a mais, longe do 1 s de espera
+  do nó) e há um programa a mais no Pi (instalado por `instalar.sh`).
+- **Alternativas descartadas:** MQTT direto no Heltec por Wi-Fi (o gateway teria de ficar perto do
+  roteador e a lógica continuaria presa ao firmware); Node-RED lendo a serial (lógica sem testes e
+  frágil a mau contato); HAT LoRa no SPI (hardware extra).
+
 ## Pendências conhecidas
 
 | Item | Situação | Responsável |
 | --- | --- | --- |
-| Node-RED lendo a serial do Heltec e publicando no MQTT | Não implementado; precisa mapear a serial no contêiner do Node-RED | Fábio e Bruno |
+| Validar modem + `lora-ponte` na bancada (UART, ACK da DI, offline, comandos, alarme de enlace) | Código e testes no PC prontos (PR #9); falta bancada | Victor / Fábio |
 | Calibração das AI (`AI_FATOR` em `pinos.h`) | Fator teórico 3,2; calibrar com 10,000 V no borne | Victor |
 | Monitor do 24 V (AIN2) | Não lido | Victor |
-| Diagnóstico (RF17) | Gateway já conta perdidos e `cmd_falhou`; falta erro de ADC e motivo do reset no JSON | Victor |
+| Diagnóstico (RF17) | `lora-ponte` publica perdidos, duplicados, `cmd/ack falhou` e saúde do enlace; falta erro de ADC e motivo do reset do nó | Victor |
 | OTA (bônus) | Para depois | Victor |
 | Flows do Node-RED | Arquivo vazio | Bruno |
 | Gravação no InfluxDB e dashboards do Grafana | Não implementado | Lucas |
