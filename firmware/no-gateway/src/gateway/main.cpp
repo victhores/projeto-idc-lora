@@ -1,497 +1,234 @@
 // ============================================================================
-//  GATEWAY para vários nós (saída por Serial)
+//  MODEM LoRa DO GATEWAY
 //
-//  LoRa -> Serial: cada PacoteStatus válido vira UMA linha de JSON.
-//  Serial -> LoRa: {"node":1234,"do":[1,null]} entra numa fila e é reenviado
-//                  até o nó confirmar (ou desistir após CMD_TENTATIVAS).
-//  LoRa -> nó:     STATUS de mudança de DI recebe um ACK; sem ele o nó repete.
+//  O Heltec do gateway é só o "rádio" do Raspberry Pi. Ele não sabe o que é DI, DO, AI,
+//  nem quais nós existem: quem entende os pacotes é o serviço lora-ponte, no Pi
+//  (gateway/lora-ponte). Assim, um nó com sensores novos não exige regravar o gateway.
 //
-//  Linhas que o Node-RED recebe (todas JSON, uma por linha):
-//    status:  {"node":..,"seq":..,"motivo":..,"di":[..],"do":[..],"ai_mv":[..],
-//              "rssi":..,"snr":..,"perdidos":..}
-//    evento:  {"node":..,"evento":"online"|"offline"|"cmd_ok"|"cmd_falhou","tentativas":..}
-//  Para separar no Node-RED: tem a chave "evento"? é evento; senão, é status.
+//  LoRa -> Pi:  todo quadro que chega com CRC do rádio ok, net_id da nossa rede e CRC do
+//               protocolo ok vira uma linha  $RX,<n>,<rssi>,<snr>,<hex>*CRC
+//  Pi -> LoRa:  $TX,<ref>,<hex>*CRC entra numa fila e é transmitido assim que o rádio
+//               estiver livre. A resposta é $TXOK,<ref> ou $TXERR,<ref>,<motivo>.
+//  Heartbeat:   o modem manda $HB a cada 1 s; o Pi manda $HB também. Quem parar de ouvir
+//               o outro por ~3,5 s acusa "sem enlace" (o Pi publica um alarme no MQTT,
+//               o modem mostra na tela).
 //
-//  Linhas começando com '#' são debug (o Node-RED deve ignorar).
-//  Digite "nos" no monitor serial para ver a tabela de nós.
+//  As linhas saem pela USB, pela UART dos pinos 47/48 e, opcionalmente, por Wi-Fi (UDP),
+//  todas ao mesmo tempo. Formato completo: docs/enlace-modem-pi.md
 // ============================================================================
 #include <Arduino.h>
-#include <ArduinoJson.h>
 #include <esp_system.h>
-#include <protocolo.h>
+#include <protocolo.h>   // só NET_ID e crc16: o modem não olha o conteúdo dos pacotes
 #include <radio.h>
 #include <tela.h>
+#include <enlace.h>
+
+#define FW_MODEM "modem-1.0"
 
 // ---------- Configuração ----------
-const uint8_t  MAX_NOS        = 32;
-const uint32_t OFFLINE_MS     = HEARTBEATS_OFFLINE * HEARTBEAT_MAX_MS;   // RF09: 3 períodos (~33 s)
-const uint8_t  MAX_CMDS       = 8;
-const uint8_t  CMD_TENTATIVAS = 3;
-const uint32_t CMD_TIMEOUT_MS = 1500;   // + até 500 ms aleatórios entre tentativas
+const uint32_t HB_MS          = 1000;   // heartbeat do modem para o Pi
+const uint32_t PI_TIMEOUT_MS  = 3500;   // sem ouvir o Pi por isso = "sem enlace" na tela
+const uint8_t  TAM_FILA_RX    = 8;
+const uint8_t  TAM_FILA_TX    = 8;
+const uint8_t  TAM_MAX_LORA   = 255;    // limite do SX1262
 
-// ---------- Tabela de nós ----------
-// Um registro por nó já ouvido. id == 0 marca posição livre.
-struct InfoNo {
-  uint16_t id;
-  uint16_t ultimoSeq;
-  uint32_t vistoMs;
-  uint32_t recebidos;
-  uint32_t perdidos;
+// ---------- Fila de recepção (callback do rádio -> loop) ----------
+// O callback só copia; quem escreve na serial é o loop(). Assim o rádio volta a escutar
+// na hora, sem esperar a serial.
+struct QuadroRx {
+  uint8_t  dados[TAM_MAX_LORA];
+  uint8_t  tam;
   int16_t  rssi;
   int8_t   snr;
-  bool     online;
 };
-InfoNo nos[MAX_NOS] = {};
+QuadroRx filaRx[TAM_FILA_RX];
+uint8_t  rxIni = 0, rxQtd = 0;
 
-// ---------- Fila de comandos ----------
-// No máximo UM comando pendente por nó: um comando novo para o mesmo nó é
-// mesclado ao pendente (o mais recente vence, bit a bit).
-struct CmdPendente {
-  bool     ativo;
-  uint16_t node;
-  uint8_t  mascara;
-  uint8_t  valor;
-  uint8_t  tentativas;   // 0 = ainda não transmitido
-  uint32_t enviadoMs;
-  uint32_t esperaMs;
+// ---------- Fila de transmissão (Pi -> rádio) ----------
+struct QuadroTx {
+  uint16_t ref;            // número escolhido pelo Pi, devolvido no TXOK/TXERR
+  uint8_t  dados[TAM_MAX_LORA];
+  uint8_t  tam;
 };
-CmdPendente fila[MAX_CMDS] = {};
-uint16_t seqCmd = 0;
+QuadroTx filaTx[TAM_FILA_TX];
+uint8_t  txIni = 0, txQtd = 0;
+bool     emVoo = false;    // um quadro do Pi está sendo transmitido agora
+uint16_t refEmVoo = 0;
 
-// ---------- ACKs a enviar ----------
-// Fila pequena: o ACK sai assim que o rádio fica livre, antes dos comandos.
-const uint8_t MAX_ACKS = 4;
-struct AckPendente { uint16_t node; uint16_t seq; };
-AckPendente filaAck[MAX_ACKS];
-uint8_t nAcks = 0;
-
-// ---------- Recepção ----------
-// "Fila" de uma posição entre o callback e o loop(). Com vários nós continua bastando:
-// o rádio só recebe um pacote por vez e o loop() trata cada um bem antes do próximo.
-uint8_t  bufRx[64];
-uint16_t tamRx;
-int16_t  rssiRx;
-int8_t   snrRx;
-bool     temPacote = false;
-
-// ---------- Só para a tela ----------
-uint32_t totalOk = 0, totalDescartados = 0, totalPerdidos = 0;
-PacoteStatus ultimo = {};
+// ---------- Contadores (vão no $HB e na tela) ----------
+uint32_t nRx = 0;          // número do próximo $RX (o Pi usa para descartar cópias que
+                           // chegam por dois canais, ex.: UART e Wi-Fi)
+uint32_t rxOk = 0, rxDescartados = 0, txOk = 0, txErro = 0;
 int16_t  ultimoRssi = 0;
 int8_t   ultimoSnr = 0;
 uint32_t ultimoRxMs = 0;
 
 
-const char *nomeMotivo(uint8_t m) {
-  switch (m) {
-    case MOT_PERIODICO:    return "periodico";
-    case MOT_MUDANCA_DI:   return "mudanca_di";
-    case MOT_MUDANCA_AI:   return "mudanca_ai";
-    case MOT_RESPOSTA_CMD: return "resposta_cmd";
-    case MOT_BOOT:         return "boot";
-    default:               return "desconhecido";
-  }
-}
-
-const char *motivoCurto(uint8_t m) {
-  switch (m) {
-    case MOT_PERIODICO:    return "HB";
-    case MOT_MUDANCA_DI:   return "DI";
-    case MOT_MUDANCA_AI:   return "AI";
-    case MOT_RESPOSTA_CMD: return "CMD";
-    case MOT_BOOT:         return "BOOT";
-    default:               return "?";
-  }
-}
-
 // ============================================================================
-//  Saída JSON
+//  Rádio
 // ============================================================================
-void emitirEvento(uint16_t node, const char *evento, uint8_t tentativas = 0) {
-  JsonDocument doc;
-  doc["node"]   = node;
-  doc["evento"] = evento;
-  if (tentativas) doc["tentativas"] = tentativas;
-  serializeJson(doc, Serial);
-  Serial.println();
+// Filtro mínimo, igual para qualquer tipo de pacote: 1º byte = NET_ID e os 2 últimos =
+// CRC-16 dos anteriores (little-endian). Isso é "camada de enlace", não aplicação: vale para
+// STATUS, COMANDO, ACK e para qualquer mensagem nova que o protocolo ganhar.
+bool quadroDaNossaRede(const uint8_t *d, uint16_t tam) {
+  if (tam < 3 || d[0] != NET_ID) return false;
+  uint16_t crc = d[tam - 2] | (uint16_t)d[tam - 1] << 8;
+  return crc == crc16(d, tam - 2);
 }
 
-void publicarStatus(const PacoteStatus &p, int16_t rssi, int8_t snr, uint16_t perdidos) {
-  JsonDocument doc;
-  doc["node"]   = p.cab.nodeId;
-  doc["seq"]    = p.cab.seq;
-  doc["motivo"] = nomeMotivo(p.motivo);
-
-  JsonArray di = doc["di"].to<JsonArray>();
-  for (uint8_t i = 0; i < N_DI; i++) di.add((p.di >> i) & 1);
-
-  JsonArray dout = doc["do"].to<JsonArray>();
-  for (uint8_t i = 0; i < N_DO; i++) dout.add((p.dout >> i) & 1);
-
-  JsonArray ai = doc["ai_mv"].to<JsonArray>();
-  for (uint8_t i = 0; i < N_AI; i++) {
-    if (p.ai_mv[i] == AI_ERRO) ai.add(nullptr);   // sensor sem leitura -> null, nunca 0 falso
-    else ai.add(p.ai_mv[i]);
+void aoReceberRadio(const uint8_t *dados, uint16_t tamanho, int16_t rssi, int8_t snr) {
+  if (tamanho > TAM_MAX_LORA || !quadroDaNossaRede(dados, tamanho) || rxQtd == TAM_FILA_RX) {
+    rxDescartados++;
+    return;
   }
-
-  doc["rssi"]     = rssi;
-  doc["snr"]      = snr;
-  doc["perdidos"] = perdidos;   // pacotes deste nó perdidos desde o anterior
-
-  serializeJson(doc, Serial);
-  Serial.println();
+  QuadroRx &q = filaRx[(rxIni + rxQtd) % TAM_FILA_RX];
+  memcpy(q.dados, dados, tamanho);
+  q.tam  = tamanho;
+  q.rssi = rssi;
+  q.snr  = snr;
+  rxQtd++;
 }
 
-// ============================================================================
-//  Tabela de nós
-// ============================================================================
-InfoNo *acharNo(uint16_t id) {
-  for (auto &n : nos)
-    if (n.id == id) return &n;
-  return nullptr;
-}
-
-InfoNo *criarNo(uint16_t id) {
-  for (auto &n : nos) {
-    if (n.id == 0) {
-      n = {};
-      n.id = id;
-      return &n;
-    }
-  }
-  return nullptr;   // tabela cheia
-}
-
-uint8_t contarNos(bool soOnline) {
-  uint8_t c = 0;
-  for (auto &n : nos)
-    if (n.id && (!soOnline || n.online)) c++;
-  return c;
-}
-
-// Atualiza o registro do nó. Retorna quantos pacotes se perderam desde o último,
-// ou -1 se este for um duplicado (que então não é publicado).
-int32_t atualizarTabela(const PacoteStatus &p, int16_t rssi, int8_t snr) {
-  bool novo = false;
-  InfoNo *n = acharNo(p.cab.nodeId);
-  if (!n) {
-    n = criarNo(p.cab.nodeId);
-    novo = true;
-  }
-  if (!n) {
-    Serial.printf("# tabela de nos cheia, node %u ignorado na contagem\n", p.cab.nodeId);
-    return 0;
-  }
-
-  uint16_t perdidos = 0;
-  if (!novo && p.motivo != MOT_BOOT) {   // BOOT zera o seq do nó: não é perda
-    // Subtração em uint16_t: 2 - 65535 dá 3, certinho, mesmo na virada do contador.
-    uint16_t salto = p.cab.seq - n->ultimoSeq;
-    if (salto == 0) return -1;            // mesmo seq de novo: duplicado
-    if (salto < 1000) perdidos = salto - 1;
-    // salto enorme = o nó reiniciou e o BOOT dele se perdeu; não conta como perda
-  }
-
-  if (!n->online) {
-    n->online = true;
-    emitirEvento(n->id, "online");
-  }
-  n->ultimoSeq = p.cab.seq;
-  n->vistoMs   = millis();
-  n->recebidos++;
-  n->perdidos += perdidos;
-  n->rssi = rssi;
-  n->snr  = snr;
-  totalPerdidos += perdidos;
-  return perdidos;
-}
-
-// Roda a cada 1 s: quem ficou mudo por OFFLINE_MS vira offline (avisa uma vez só).
-void verificarOffline() {
-  static uint32_t ultima = 0;
-  if (millis() - ultima < 1000) return;
-  ultima = millis();
-
-  for (auto &n : nos) {
-    if (n.id && n.online && millis() - n.vistoMs > OFFLINE_MS) {
-      n.online = false;
-      emitirEvento(n.id, "offline");
-    }
-  }
-}
-
-void listarNos() {
-  Serial.printf("# %u nos (%u online), offline apos %lus sem sinal\n",
-                contarNos(false), contarNos(true), (unsigned long)(OFFLINE_MS / 1000));
-  Serial.println("#  id   on   seq     rx  perd  rssi  snr  visto");
-  for (auto &n : nos) {
-    if (!n.id) continue;
-    Serial.printf("# %04X  %c  %5u  %5lu %5lu  %4d  %3d  %lus\n",
-                  n.id, n.online ? 'S' : 'N', n.ultimoSeq,
-                  (unsigned long)n.recebidos, (unsigned long)n.perdidos,
-                  n.rssi, n.snr, (millis() - n.vistoMs) / 1000);
-  }
-}
-
-// ============================================================================
-//  Fila de comandos
-// ============================================================================
-void enfileirarComando(uint16_t node, uint8_t mascara, uint8_t valor) {
-  CmdPendente *c = nullptr;
-  for (auto &f : fila)
-    if (f.ativo && f.node == node) { c = &f; break; }
-
-  if (c) {
-    // Já há um pendente para este nó: mescla. Bits novos sobrescrevem; os outros ficam.
-    c->valor   = (c->valor & ~mascara) | (valor & mascara);
-    c->mascara |= mascara;
-    c->tentativas = 0;   // conteúdo mudou: transmite já e recomeça a contagem
+void aoTerminarTx(bool ok) {
+  if (!emVoo) return;          // não era um quadro do Pi (não acontece hoje)
+  emVoo = false;
+  if (ok) {
+    txOk++;
+    enlaceEnviar("TXOK,%u", refEmVoo);
   } else {
-    for (auto &f : fila)
-      if (!f.ativo) { c = &f; break; }
-    if (!c) {
-      Serial.println("# fila de comandos cheia");
+    txErro++;
+    enlaceEnviar("TXERR,%u,timeout", refEmVoo);
+  }
+}
+
+void repassarRecebidos() {
+  char hex[2 * TAM_MAX_LORA + 1];
+  while (rxQtd) {
+    QuadroRx &q = filaRx[rxIni];
+    quadroParaHex(q.dados, q.tam, hex);
+    enlaceEnviar("RX,%lu,%d,%d,%s", (unsigned long)nRx++, q.rssi, q.snr, hex);
+    rxOk++;
+    ultimoRssi = q.rssi;
+    ultimoSnr  = q.snr;
+    ultimoRxMs = millis();
+    rxIni = (rxIni + 1) % TAM_FILA_RX;
+    rxQtd--;
+  }
+}
+
+void transmitirFila() {
+  if (emVoo || txQtd == 0 || radioOcupado()) return;
+  QuadroTx &q = filaTx[txIni];
+  if (!radioEnviar(q.dados, q.tam)) return;   // ocupado: tenta na próxima volta
+  emVoo = true;
+  refEmVoo = q.ref;
+  txIni = (txIni + 1) % TAM_FILA_TX;
+  txQtd--;
+}
+
+// ============================================================================
+//  Linhas do Pi
+// ============================================================================
+// $TX,<ref>,<hex>   ->  fila de transmissão
+// $HB,<uptime_s>    ->  nada a fazer: o enlace já anotou que o Pi está vivo nesse canal
+void aoReceberLinha(const LinhaRecebida &l) {
+  if (strcmp(l.campos[0], "TX") == 0) {
+    if (l.n < 3) return;
+    uint16_t ref = (uint16_t)strtoul(l.campos[1], nullptr, 10);
+    if (txQtd == TAM_FILA_TX) {
+      enlaceEnviar("TXERR,%u,cheia", ref);
       return;
     }
-    *c = {};
-    c->ativo   = true;
-    c->node    = node;
-    c->mascara = mascara;
-    c->valor   = valor;
-  }
-
-  if (!acharNo(node)) Serial.printf("# aviso: node %u ainda nao foi ouvido\n", node);
-}
-
-void transmitirComando(CmdPendente &c) {
-  PacoteComando p = {};
-  p.cab.netId  = NET_ID;
-  p.cab.versao = PROTO_VERSAO;
-  p.cab.tipo   = MSG_COMANDO;
-  p.cab.nodeId = c.node;       // no comando, nodeId é o DESTINO
-  p.cab.seq    = seqCmd;
-  p.mascara    = c.mascara;
-  p.valor      = c.valor;
-  selarPacote(p);
-
-  if (!radioEnviar(&p, sizeof(p))) return;
-
-  seqCmd++;
-  c.tentativas++;
-  c.enviadoMs = millis();
-  c.esperaMs  = CMD_TIMEOUT_MS + random(500);  // espera irregular: não sincroniza com o nó
-  Serial.printf("# cmd -> node %u mascara=0x%X valor=0x%X (tentativa %u/%u)\n",
-                c.node, c.mascara, c.valor, c.tentativas, CMD_TENTATIVAS);
-}
-
-// Chamado a cada volta do loop: no máximo UMA transmissão por vez.
-void processarFila() {
-  if (radioOcupado()) return;
-  for (auto &c : fila) {
-    if (!c.ativo) continue;
-    if (c.tentativas > 0 && millis() - c.enviadoMs < c.esperaMs) continue;  // aguardando
-    if (c.tentativas >= CMD_TENTATIVAS) {
-      emitirEvento(c.node, "cmd_falhou", c.tentativas);
-      c.ativo = false;
-      continue;
+    QuadroTx &q = filaTx[(txIni + txQtd) % TAM_FILA_TX];
+    int tam = quadroDeHex(l.campos[2], q.dados, TAM_MAX_LORA);
+    // Recusa o que não é da nossa rede: um Pi mal configurado não pode sair transmitindo lixo.
+    if (tam < 3 || q.dados[0] != NET_ID) {
+      enlaceEnviar("TXERR,%u,invalido", ref);
+      return;
     }
-    transmitirComando(c);
-    return;
-  }
-}
-
-// Qualquer status do nó confirma o comando se o 'dout' já mostra o pedido
-// (nos bits da máscara). Funciona mesmo se a resposta se perder e só o heartbeat chegar.
-void conferirComando(const PacoteStatus &p) {
-  for (auto &c : fila) {
-    if (!c.ativo || c.node != p.cab.nodeId || c.tentativas == 0) continue;
-    if (((p.dout ^ c.valor) & c.mascara) == 0) {
-      emitirEvento(c.node, "cmd_ok", c.tentativas);
-      c.ativo = false;
-    }
-  }
-}
-
-uint8_t contarPendentes() {
-  uint8_t n = 0;
-  for (auto &c : fila) if (c.ativo) n++;
-  return n;
-}
-
-// ============================================================================
-//  ACK de STATUS
-// ============================================================================
-void enfileirarAck(uint16_t node, uint16_t seq) {
-  for (uint8_t i = 0; i < nAcks; i++)
-    if (filaAck[i].node == node) { filaAck[i].seq = seq; return; }  // fica só o mais novo
-  if (nAcks < MAX_ACKS) filaAck[nAcks++] = {node, seq};
-  // fila cheia: o nó repete o STATUS e o ACK sai na próxima vez
-}
-
-// Retorna true se transmitiu (o rádio fica ocupado até o fim do TX).
-bool processarAcks() {
-  if (nAcks == 0 || radioOcupado()) return false;
-  PacoteAck a = {};
-  a.cab.netId  = NET_ID;
-  a.cab.versao = PROTO_VERSAO;
-  a.cab.tipo   = MSG_ACK;
-  a.cab.nodeId = filaAck[0].node;
-  a.cab.seq    = filaAck[0].seq;
-  selarPacote(a);
-  if (!radioEnviar(&a, sizeof(a))) return false;
-  for (uint8_t i = 1; i < nAcks; i++) filaAck[i - 1] = filaAck[i];
-  nAcks--;
-  return true;
-}
-
-// ============================================================================
-//  Recepção LoRa
-// ============================================================================
-void aoReceber(const uint8_t *dados, uint16_t tamanho, int16_t rssi, int8_t snr) {
-  if (tamanho > sizeof(bufRx)) return;
-  memcpy(bufRx, dados, tamanho);
-  tamRx = tamanho;
-  rssiRx = rssi;
-  snrRx = snr;
-  temPacote = true;
-}
-
-void tratarPacote() {
-  if (tamRx != sizeof(PacoteStatus)) {
-    Serial.printf("# descartado: tamanho %u\n", tamRx);
-    totalDescartados++;
-    return;
-  }
-  PacoteStatus p;
-  memcpy(&p, bufRx, sizeof(p));
-  if (!cabecalhoValido(p.cab, MSG_STATUS)) {
-    Serial.printf("# descartado: rede 0x%02X versao %u tipo %u\n",
-                  p.cab.netId, p.cab.versao, p.cab.tipo);
-    totalDescartados++;
-    return;
-  }
-  if (!crcValido(p)) {
-    Serial.printf("# descartado: CRC (node %u)\n", p.cab.nodeId);
-    totalDescartados++;
-    return;
-  }
-
-  // Confirma antes de olhar duplicados: se o nosso ACK se perdeu, o nó repete e
-  // precisa de outro ACK, mesmo que o STATUS não seja publicado de novo.
-  if (motivoPedeAck(p.motivo)) enfileirarAck(p.cab.nodeId, p.cab.seq);
-
-  int32_t perdidos = atualizarTabela(p, rssiRx, snrRx);
-  if (perdidos < 0) {
-    Serial.printf("# duplicado: node %u seq %u\n", p.cab.nodeId, p.cab.seq);
-    return;
-  }
-  publicarStatus(p, rssiRx, snrRx, perdidos);
-  conferirComando(p);
-
-  totalOk++;
-  ultimo = p;
-  ultimoRssi = rssiRx;
-  ultimoSnr = snrRx;
-  ultimoRxMs = millis();
-}
-
-// ============================================================================
-//  Entrada Serial
-// ============================================================================
-// {"node":1234,"do":[1,null]}  (null = não mexer nessa saída)   ou   nos
-void tratarLinha(String linha) {
-  linha.trim();
-  if (linha.length() == 0) return;
-  if (linha == "nos") { listarNos(); return; }
-
-  JsonDocument doc;
-  if (deserializeJson(doc, linha)) {
-    Serial.println("# JSON invalido");
-    return;
-  }
-  uint16_t node = doc["node"] | 0;
-  JsonArray d = doc["do"];
-  if (node == 0 || d.isNull()) {
-    Serial.println("# faltou \"node\" ou \"do\"");
-    return;
-  }
-
-  uint8_t mascara = 0, valor = 0;
-  for (uint8_t i = 0; i < N_DO && i < d.size(); i++) {
-    if (d[i].isNull()) continue;
-    mascara |= 1 << i;
-    if (d[i].as<int>()) valor |= 1 << i;
-  }
-  if (mascara == 0) {
-    Serial.println("# nenhuma saida para alterar");
-    return;
-  }
-  enfileirarComando(node, mascara, valor);
-}
-
-void lerSerial() {
-  static String linha;
-  while (Serial.available()) {
-    char ch = Serial.read();
-    if (ch == '\n') { tratarLinha(linha); linha = ""; }
-    else if (ch != '\r') linha += ch;
+    q.ref = ref;
+    q.tam = (uint8_t)tam;
+    txQtd++;
   }
 }
 
 // ============================================================================
-//  Tela
+//  Heartbeat e tela
 // ============================================================================
-const char *textoAi(uint16_t v, char *buf) {
-  if (v == AI_ERRO) strcpy(buf, "ERRO");
-  else snprintf(buf, 8, "%u", v);
-  return buf;
+// $HB,<uptime_s>,<rx_ok>,<rx_descartados>,<tx_ok>,<tx_erro>,<fila_tx>,<linhas_invalidas>
+void enviarHeartbeat() {
+  static uint32_t ultimo = 0;
+  if (millis() - ultimo < HB_MS) return;
+  ultimo = millis();
+  enlaceEnviar("HB,%lu,%lu,%lu,%lu,%lu,%u,%lu",
+               (unsigned long)(millis() / 1000), (unsigned long)rxOk,
+               (unsigned long)rxDescartados, (unsigned long)txOk, (unsigned long)txErro,
+               (unsigned)(txQtd + (emVoo ? 1 : 0)), (unsigned long)enlaceLinhasInvalidas());
+}
+
+bool piVivo(CanalEnlace c) {
+  uint32_t t = enlaceUltimoPiMs(c);
+  return t != 0 && millis() - t < PI_TIMEOUT_MS;
 }
 
 void desenharTela() {
-  char bDI[N_DI + 1], bDO[N_DO + 1];
-
   telaLimpar();
-  telaLinha(0, "GW  nos %u/%u  ok %lu", contarNos(true), contarNos(false), totalOk);
-  if (totalOk == 0) {
-    telaLinha(1, "aguardando nos...");
-  } else {
-    telaLinha(1, "%04X #%u %s %lus", ultimo.cab.nodeId, ultimo.cab.seq,
-              motivoCurto(ultimo.motivo), (millis() - ultimoRxMs) / 1000);
-    telaLinha(2, "DI %s  DO %s  %ddBm", telaBits(ultimo.di, N_DI, bDI),
-              telaBits(ultimo.dout, N_DO, bDO), ultimoRssi);
-    char a0[8], a1[8];
-    telaLinha(3, "AI %s / %s mV", textoAi(ultimo.ai_mv[0], a0), textoAi(ultimo.ai_mv[1], a1));
+#ifdef ENLACE_WIFI
+  telaLinha(0, "MODEM LoRa %02X  WiFi %s", NET_ID, enlaceWifiConectado() ? "ok" : "--");
+#else
+  telaLinha(0, "MODEM LoRa  rede %02X", NET_ID);
+#endif
+
+  // Linha 1: por quais canais o Pi está falando agora.
+  char canais[32] = "";
+  for (uint8_t c = 0; c < N_CANAIS; c++) {
+    if (!enlaceCanalExiste((CanalEnlace)c) || !piVivo((CanalEnlace)c)) continue;
+    strcat(canais, " ");
+    strcat(canais, enlaceNomeCanal((CanalEnlace)c));
   }
-  telaLinha(4, "fila %u perd %lu desc %lu", contarPendentes(), totalPerdidos, totalDescartados);
+  if (canais[0]) telaLinha(1, "Pi:%s", canais);
+  else           telaLinha(1, "Pi: SEM ENLACE!");
+
+  telaLinha(2, "RX %lu  desc %lu", (unsigned long)rxOk, (unsigned long)rxDescartados);
+  telaLinha(3, "TX %lu  erro %lu  fila %u", (unsigned long)txOk, (unsigned long)txErro, txQtd);
+  if (rxOk)
+    telaLinha(4, "%ddBm %ddB  ha %lus", ultimoRssi, ultimoSnr,
+              (unsigned long)((millis() - ultimoRxMs) / 1000));
+  else
+    telaLinha(4, "nenhum pacote ainda");
   telaMostrar();
 }
 
 // ============================================================================
 void setup() {
-  Serial.begin(115200);
-  // Sem randomSeed(): assim o random() do ESP32 usa o gerador por hardware.
+  Serial.setRxBufferSize(1024);
+  Serial.setTxBufferSize(1024);   // uma rajada de quadros não pode travar o loop()
+  Serial.begin(ENLACE_BAUD);
 
   telaInit();
   telaLimpar();
-  telaLinha(0, "Gateway LoRa");
+  telaLinha(0, "Modem LoRa");
   telaLinha(1, "iniciando radio...");
   telaMostrar();
 
-  radioInit(aoReceber);
-  Serial.printf("\n# Gateway LoRa pronto (rede 0x%02X, motivo do reset %d). Digite 'nos' para ver a tabela.\n",
-                NET_ID, (int)esp_reset_reason());
+  radioInit(aoReceberRadio);
+  radioAoTerminarTx(aoTerminarTx);
+  enlaceInit(aoReceberLinha);
 
-  enableLoopWDT();   // RNF09: loop() travado por ~5 s reinicia a placa
+  // Linhas com '#' são só para quem olha o monitor serial; o Pi ignora.
+  Serial.printf("\n# Modem LoRa %s pronto (rede 0x%02X). UART do Pi: RX=%d TX=%d\n",
+                FW_MODEM, NET_ID, ENLACE_UART_RX, ENLACE_UART_TX);
+  // $BOOT,<versao_enlace>,<fw>,<net_id>,<motivo_reset>: o Pi zera o que sabia do modem.
+  enlaceEnviar("BOOT,%d,%s,%02X,%d", ENLACE_VERSAO, FW_MODEM, NET_ID, (int)esp_reset_reason());
+
+  enableLoopWDT();   // loop() travado por ~5 s reinicia a placa (e o Pi recebe um $BOOT)
 }
 
 void loop() {
   radioProcessar();
-  if (temPacote) {
-    temPacote = false;
-    tratarPacote();
-  }
-  if (!processarAcks()) processarFila();   // ACK primeiro: o nó está esperando por ele
-  verificarOffline();
-  lerSerial();
+  repassarRecebidos();
+  enlaceProcessar();
+  transmitirFila();
+  enviarHeartbeat();
   if (telaHoraDeAtualizar(250)) desenharTela();
 }

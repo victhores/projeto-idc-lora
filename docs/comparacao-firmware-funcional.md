@@ -5,6 +5,11 @@ Victor em 10/11/2026) com o planejado em `docs/requisitos.md`, `docs/decisoes-te
 `docs/guia-firmware-no.md`, `docs/guia-firmware-gateway.md`, `docs/etapa2-node-io.md` e
 `docs/protocolo-lora.md`.
 
+> **Atualização (11/11/2026):** o gateway mudou de novo. O Heltec do gateway virou um modem LoRa
+> transparente e a lógica de rede foi para o serviço `gateway/lora-ponte` no Pi, que publica no MQTT.
+> A seção 3 abaixo descreve o gateway de 10/11 (hoje ambiente `gateway_legado`). Ver
+> [`gateway-raspberry-pi.md`](gateway-raspberry-pi.md).
+
 ## Resumo
 
 O código novo cobre o essencial do MVP de nó e rádio (4 DI, 2 DO com confirmação, 2 AI, ID pelo

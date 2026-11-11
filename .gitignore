@@ -27,3 +27,6 @@ _autosave-*
 # Sistema
 .DS_Store
 Thumbs.db
+
+# Firmware: Wi-Fi do modem do gateway
+wifi_segredos.h

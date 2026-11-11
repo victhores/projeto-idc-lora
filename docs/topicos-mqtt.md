@@ -1,28 +1,77 @@
 # Tópicos MQTT
 
-Prefixo `idc/<gateway>/`. Payloads em JSON, QoS 1.
+Quem publica e assina estes tópicos no Pi é o serviço `lora-ponte` (`gateway/lora-ponte`). O
+Node-RED, o InfluxDB e qualquer outro cliente só precisam do MQTT. Guia: [`gateway-raspberry-pi.md`](gateway-raspberry-pi.md).
 
-| Tópico | Direção | Conteúdo |
-| --- | --- | --- |
-| `idc/<gw>/node/<id>/telemetry` | gateway → nuvem | Canais, RSSI, SNR, timestamp |
-| `idc/<gw>/node/<id>/status` | gateway → nuvem | `{"online": true/false}` (retido) |
-| `idc/<gw>/node/<id>/diag` | gateway → nuvem | Erros e contadores |
-| `idc/<gw>/node/<id>/cmd` | nuvem → gateway | Escrita de saída ou configuração, com `id` |
-| `idc/<gw>/node/<id>/cmd/ack` | gateway → nuvem | `ok`, `erro` ou `timeout` |
-| `idc/<gw>/gateway/status` | gateway → nuvem | Saúde do gateway (LWT) |
+- Prefixo: `idc/<gw>/`, com `<gw>` = `GATEWAY_ID` (padrão `gw1`).
+- `<id>` = `nodeId` do nó (16 bits do MAC) em **hexadecimal maiúsculo com 4 dígitos**, igual à tela
+  do nó. Ex.: `1A2B`.
+- Payloads em JSON (UTF-8), QoS 1. `ts` = horário do Pi no recebimento (ISO 8601).
 
-`<id>` = `node` do JSON do gateway (16 bits do MAC) em hexadecimal com 4 dígitos (ex.: `1234`).
-O Node-RED do Pi lê as linhas JSON da serial do gateway e publica nestes tópicos.
+| Tópico | Direção | Retido | Conteúdo |
+| --- | --- | --- | --- |
+| `idc/<gw>/node/<id>/telemetry` | Pi → clientes | sim | Último STATUS do nó |
+| `idc/<gw>/node/<id>/status` | Pi → clientes | sim | `{"online": true/false, "ts": ...}` |
+| `idc/<gw>/node/<id>/diag` | Pi → clientes | sim | Contadores do nó, a cada 60 s |
+| `idc/<gw>/node/<id>/cmd` | clientes → Pi | não | Comando de DO em JSON |
+| `idc/<gw>/node/<id>/cmd/do/<n>` | clientes → Pi | não | Uma saída só (`n` = 1, 2): payload `1`/`0`/`true`/`false`/`"on"`/`"off"` |
+| `idc/<gw>/node/<id>/cmd/ack` | Pi → clientes | não | Resultado do comando |
+| `idc/<gw>/gateway/status` | Pi → clientes | sim | `{"online": true/false}` do serviço (LWT) |
+| `idc/<gw>/gateway/enlace` | Pi → clientes | sim | Saúde do enlace com o modem LoRa. `"ok": false` = **alarme** |
 
-## Exemplo de telemetria
-
-```json
-{"node": "03", "seq": 1842, "type": "telemetry", "di": [1,0,1,0], "do": [1,0],
- "ai_mv": [4950, 120], "uptime_s": 86400, "rssi": -78, "snr": 9.5, "ts": "2026-10-22T03:10:00+00:00"}
-```
-
-## Exemplo de comando (proposta)
+## telemetry
 
 ```json
-{"id": 17, "canal": "do0", "valor": 1}
+{"node": "1A2B", "seq": 12, "motivo": "mudanca_di", "di": [1, 0, 0, 0], "do": [0, 0],
+ "ai_mv": [4950, null], "rssi": -61, "snr": 9, "perdidos": 0, "ts": "2026-11-11T10:15:02-03:00"}
 ```
+
+- `motivo`: `periodico`, `mudanca_di`, `mudanca_ai`, `resposta_cmd`, `boot`.
+- `di`/`do`: índice 0 = DI1/DO1. `do` é o estado **real** das saídas, lido no nó.
+- `ai_mv`: mV no borne (0..10 000); `null` = sensor sem leitura (ADS1115 não responde).
+- `perdidos`: pacotes deste nó perdidos desde o anterior (pelo salto de `seq`).
+
+## cmd
+
+```json
+{"do": [1, null], "id": 17}
+```
+
+`null` = não mexer nessa saída. `id` é opcional e volta no `cmd/ack`. Comandos seguidos para o mesmo nó
+são mesclados (o mais recente vence, bit a bit).
+
+## cmd/ack
+
+```json
+{"id": 17, "resultado": "ok", "tentativas": 1, "ts": "..."}
+```
+
+- `ok`: algum STATUS do nó mostrou as DO pedidas.
+- `falhou`: 3 tentativas (1,5 a 2 s entre elas) sem confirmação.
+- `invalido`: payload ou saída inexistente (vem com `"erro"`).
+
+## diag
+
+```json
+{"online": true, "recebidos": 360, "perdidos": 2, "duplicados": 5, "rssi": -61, "snr": 9,
+ "visto_ha_s": 3.2, "ts": "..."}
+```
+
+## gateway/enlace
+
+Publicado na hora quando muda, e a cada 10 s.
+
+```json
+{"ok": true, "canal_ativo": "serial:/dev/serial0",
+ "canais": [{"nome": "serial:/dev/serial0", "aberto": true, "modem_ok": true, "hb_ha_s": 0.4,
+             "linhas_invalidas": 0}],
+ "modem": {"uptime_s": 3600, "rx_ok": 1200, "rx_descartados": 3, "tx_ok": 80, "tx_erro": 0,
+           "fila_tx": 0, "linhas_invalidas": 0,
+           "boot": {"versao_enlace": "1", "fw": "modem-1.0", "net_id": "42", "motivo_reset": "1"}},
+ "tx_sem_canal": 0, "ts": "..."}
+```
+
+- `canal_ativo`: por onde o Pi está transmitindo (o 1º canal ok de `LORA_CANAIS`).
+- `modem`: contadores do último `$HB` do modem (`rx_descartados` = quadros de outra rede ou com CRC
+  errado; `motivo_reset` 6 = watchdog).
+- `tx_sem_canal`: quadros (ACK/comando) que não saíram porque não havia enlace.

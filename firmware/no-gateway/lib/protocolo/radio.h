@@ -20,8 +20,12 @@
 
 // Assinatura do callback que nó/gateway fornecem para tratar um pacote recebido.
 typedef void (*CallbackRx)(const uint8_t *dados, uint16_t tamanho, int16_t rssi, int8_t snr);
+// Opcional: avisa o fim de cada transmissão (ok = false em timeout). O modem do gateway usa
+// para confirmar ao Raspberry Pi que o quadro saiu; o nó não precisa.
+typedef void (*CallbackTx)(bool ok);
 
 void radioInit(CallbackRx aoReceber);           // inicializa a placa e o rádio e já entra em RX
 void radioProcessar();                          // chamar SEMPRE no loop()
 bool radioOcupado();                            // true enquanto uma transmissão está em andamento
 bool radioEnviar(const void *dados, uint8_t tamanho);  // false se o rádio estiver ocupado
+void radioAoTerminarTx(CallbackTx aoTerminar);  // registra o aviso de fim de TX (opcional)

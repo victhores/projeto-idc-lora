@@ -45,27 +45,29 @@ sobre todos os bytes anteriores.
 
 Nunca transmite com menos de 300 ms de intervalo.
 
-## Comandos (gateway)
+## Comandos (serviço `lora-ponte` no Pi)
 
-- Até 8 comandos na fila, no máximo 1 pendente por nó (um comando novo para o mesmo nó é mesclado ao pendente).
+- No máximo 1 comando pendente por nó (um comando novo para o mesmo nó é mesclado ao pendente).
 - Até 3 tentativas, com 1,5 s + até 0,5 s aleatório entre elas.
-- O comando é dado como cumprido quando qualquer STATUS do nó mostra as DO pedidas (`cmd_ok`); senão, `cmd_falhou`.
+- O comando é dado como cumprido quando qualquer STATUS do nó mostra as DO pedidas (`cmd/ack` com
+  `ok`); senão, `falhou`.
 
-## Gateway: duplicados, perdidos e offline
+## Duplicados, perdidos, offline e ACK (serviço `lora-ponte` no Pi)
 
 - `seq` repetido = duplicado (não é publicado, mas o ACK é enviado de novo).
 - Salto de `seq` < 1000 conta como pacotes perdidos; um BOOT zera a contagem.
-- Nó fica `offline` depois de 3 × 11 s ≈ 33 s sem nenhum pacote (RF09).
+- Nó fica offline depois de 3 × 11 s ≈ 33 s sem nenhum pacote (RF09).
+- O ACK da mudança de DI é montado no Pi e volta pelo modem em dezenas de milissegundos, bem antes da
+  1ª repetição do nó (1 s).
 
-## Serial do gateway (USB, 115200)
+Implementação: `gateway/lora-ponte/lora_ponte/rede.py` (testes em `tests/test_rede.py`).
 
-Uma linha JSON por mensagem. Linhas que começam com `#` são depuração.
+## Do rádio ao Pi
 
-```json
-{"node":4660,"seq":12,"motivo":"mudanca_di","di":[1,0,0,0],"do":[0,0],"ai_mv":[4950,null],"rssi":-61,"snr":9,"perdidos":0}
-{"node":4660,"evento":"online"}
-{"node":4660,"evento":"cmd_ok","tentativas":1}
-```
+O Heltec do gateway é só um modem: ele confere o `netId` e o CRC (1º byte e 2 últimos, iguais para
+todos os tipos) e repassa o quadro inteiro ao Pi em hex, com RSSI e SNR. Formato das linhas:
+[`enlace-modem-pi.md`](enlace-modem-pi.md). Tópicos MQTT publicados pelo Pi: [`topicos-mqtt.md`](topicos-mqtt.md).
 
-Comando (enviado pelo Node-RED para a serial): `{"node":4660,"do":[1,null]}` (`null` = não mexer).
-Digitar `nos` mostra a tabela de nós.
+Se o protocolo mudar (`protocolo.h`), atualize também `gateway/lora-ponte/lora_ponte/protocolo.py`.
+O teste `tests/test_contrato_c.py` compila o `.h` e acusa qualquer diferença. O modem só precisa ser
+regravado se mudar o `NET_ID`.

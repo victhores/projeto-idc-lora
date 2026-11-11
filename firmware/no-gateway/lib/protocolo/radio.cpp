@@ -19,6 +19,7 @@
 
 static RadioEvents_t eventos;
 static CallbackRx callbackUsuario = nullptr;
+static CallbackTx callbackTx = nullptr;
 static bool transmitindo = false;
 
 static void escutar() {
@@ -28,12 +29,14 @@ static void escutar() {
 static void aoTerminarTx() {
   transmitindo = false;
   escutar();
+  if (callbackTx) callbackTx(true);
 }
 
 static void aoTimeoutTx() {
   transmitindo = false;
   Serial.println("# [radio] timeout de TX");
   escutar();
+  if (callbackTx) callbackTx(false);
 }
 
 static void aoReceber(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr) {
@@ -90,4 +93,8 @@ bool radioEnviar(const void *dados, uint8_t tamanho) {
   Radio.Standby();  // sai do modo RX antes de transmitir
   Radio.Send((uint8_t *)dados, tamanho);
   return true;
+}
+
+void radioAoTerminarTx(CallbackTx aoTerminar) {
+  callbackTx = aoTerminar;
 }

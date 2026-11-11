@@ -1,11 +1,15 @@
 # Arquitetura
 
 ```
-Campo ──fios──> Nó Heltec V3 (PCB) ──LoRa 916,8 MHz──> Heltec V3 do gateway ──USB (JSON por linha)──> Raspberry Pi 4
-                                                                                                    ├─ Node-RED (lê a serial, publica no MQTT, dashboard)
-                                                                                                    ├─ Mosquitto
-                                                                                                    └─ InfluxDB / Grafana
+Campo ──fios──> Nó Heltec V3 (PCB) ──LoRa 916,8 MHz──> Heltec V3 "modem" ──UART 3,3 V──> Raspberry Pi 4
+                                                       (só repassa)          (USB na      ├─ lora-ponte: entende os pacotes,
+                                                                              bancada,    │  ACK, offline, comandos -> MQTT
+                                                                              Wi-Fi       ├─ Mosquitto
+                                                                              opcional)   ├─ Node-RED (só MQTT) ──> internet
+                                                                                          └─ InfluxDB / Grafana
 ```
+
+Guia passo a passo do gateway: [`gateway-raspberry-pi.md`](gateway-raspberry-pi.md).
 
 ## Nó
 
@@ -16,20 +20,28 @@ Campo ──fios──> Nó Heltec V3 (PCB) ──LoRa 916,8 MHz──> Heltec V
 
 ## Gateway
 
-- **Heltec V3 do gateway** (`firmware/no-gateway`, ambiente `gateway`): valida rede, versão e CRC,
-  descarta duplicados, conta perdidos, detecta nós offline, confirma mudanças de DI (ACK) e mantém a
-  fila de comandos com 3 tentativas. Fala com o Pi em JSON, uma linha por mensagem.
-- **Raspberry Pi 4:** o Node-RED lê a serial USB do Heltec, converte as linhas JSON para os tópicos
-  MQTT (`docs/topicos-mqtt.md`) e manda os comandos de volta pela serial. Mosquitto, Node-RED,
-  InfluxDB e Grafana sobem pelo `gateway/docker-compose.yml`. O contêiner do Node-RED precisa
-  receber a porta serial do Heltec (`devices:` no compose).
+O gateway tem duas camadas, como no LoRaWAN (gateway que só repassa + servidor de rede):
 
-Formato das mensagens: `docs/protocolo-lora.md`.
+- **Heltec V3 do gateway = modem LoRa** (`firmware/no-gateway`, ambiente `gateway`): aceita os quadros
+  com `NET_ID` e CRC certos e os repassa ao Pi com RSSI/SNR; transmite o que o Pi mandar. Não sabe o que
+  é DI, DO, AI nem quais nós existem, então nunca precisa ser regravado por causa de um nó novo. Fala
+  pela UART dos pinos 47/48 (ligada ao GPIO14/15 do Pi), pela USB e, no ambiente `gateway_wifi`, por
+  UDP, tudo ao mesmo tempo. Heartbeat a cada 1 s. Formato: [`enlace-modem-pi.md`](enlace-modem-pi.md).
+- **Raspberry Pi 4, serviço `lora-ponte`** (`gateway/lora-ponte`, Python, systemd): decodifica os
+  STATUS, responde o ACK das mudanças de DI, descarta duplicados, conta perdidos, detecta nós offline
+  (~33 s), mantém a fila de comandos (3 tentativas) e publica tudo no Mosquitto
+  ([`topicos-mqtt.md`](topicos-mqtt.md)). Também vigia o enlace com o modem: reabre a porta, troca de
+  canal se houver mais de um e publica o alarme `gateway/enlace`.
+- **Mosquitto, Node-RED, InfluxDB e Grafana** sobem pelo `gateway/docker-compose.yml`. O Node-RED só
+  usa MQTT.
+
+Formato dos pacotes LoRa: [`protocolo-lora.md`](protocolo-lora.md).
 
 ## Nuvem
 
-Mosquitto do Pi com bridge para um broker gratuito (ex.: HiveMQ Cloud) e acesso remoto ao
-Node-RED por túnel (Cloudflare Tunnel ou Tailscale). A definir com a equipe.
+O Node-RED roda no próprio Pi e é acessado pela internet por túnel (Tailscale Funnel, recomendado, ou
+Cloudflare Tunnel), com senha. Opcional: bridge do Mosquitto para um broker gratuito (trecho comentado
+em `gateway/mosquitto/mosquitto.conf`). Ver [`gateway-raspberry-pi.md`](gateway-raspberry-pi.md#9-acesso-pela-internet).
 
 ## OTA (bônus, depois)
 

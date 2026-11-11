@@ -1,6 +1,7 @@
 # Servicos do gateway no Raspberry Pi 4. Subir com: docker compose up -d
-# O Node-RED le a serial USB do Heltec do gateway (JSON por linha, ver docs/protocolo-lora.md)
-# e publica no Mosquitto. Para isso o conteiner precisa da porta serial em 'devices:'.
+# O modem LoRa e lido pelo servico lora-ponte (systemd, fora do Docker: ver lora-ponte/), que
+# publica no Mosquitto. O Node-RED so usa MQTT (servidor "mosquitto", porta 1883).
+# Guia: docs/gateway-raspberry-pi.md
 
 services:
   mosquitto:
