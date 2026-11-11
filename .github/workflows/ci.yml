@@ -19,5 +19,17 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install platformio
-      - name: Compilar no e gateway
-        run: pio run -d firmware/no-gateway -e node -e gateway
+      - name: Compilar no, modem do gateway (com e sem Wi-Fi) e gateway legado
+        run: pio run -d firmware/no-gateway -e node -e gateway -e gateway_wifi -e gateway_legado
+
+  lora-ponte:
+    # Servico do Raspberry Pi: testes de logica, enlace com o simulador e contrato C x Python
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"   # a do Raspberry Pi OS Bookworm
+      - run: pip install -r gateway/lora-ponte/requirements-dev.txt
+      - name: Testes
+        run: python -m pytest -v gateway/lora-ponte/tests
