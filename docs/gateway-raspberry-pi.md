@@ -12,8 +12,8 @@ Nós ──LoRa 916,8 MHz──> Heltec V3 "modem" ──UART 3,3 V (fios)──
                                               Wi-Fi opcional)      │    entende os pacotes, ACK,
                                                                    │    offline, comandos
                                                                    ├─ Mosquitto (MQTT)
-                                                                   ├─ Node-RED (só MQTT) ──> internet
-                                                                   └─ InfluxDB / Grafana     (Tailscale Funnel
+                                                                   ├─ db-writer ──> PostgreSQL (histórico)
+                                                                   └─ Node-RED + Dashboard ──> internet (Tailscale Funnel
                                                                                               ou Cloudflare Tunnel)
 ```
 
@@ -21,7 +21,8 @@ Nós ──LoRa 916,8 MHz──> Heltec V3 "modem" ──UART 3,3 V (fios)──
 | --- | --- | --- |
 | Heltec do gateway (modem) | Só o rádio: aceita quadros com `NET_ID` e CRC certos e repassa ao Pi com RSSI/SNR; transmite o que o Pi mandar | `firmware/no-gateway`, ambiente `gateway` |
 | `lora-ponte` no Pi | Formato dos pacotes (DI, DO, AI), tabela de nós, ACK, duplicados, perdidos, offline, fila de comandos, MQTT | `gateway/lora-ponte` |
-| Node-RED | Só tópicos MQTT. Cada nó aparece como um dispositivo MQTT | `cloud/node-red` |
+| db-writer + PostgreSQL | Histórico, cadastro de nós e canais, diagnóstico; grava o que chega no MQTT | `gateway/db`, `gateway/db-writer` |
+| Node-RED + FlowFuse Dashboard | Tópicos MQTT (ao vivo e comandos) e o banco (histórico e cadastro) | `cloud/node-red` |
 
 Por que assim: é o mesmo desenho do LoRaWAN (o gateway só repassa e um "servidor de rede" entende os
 dados). Um nó com sensores novos exige mudar só o `lora-ponte`, nunca regravar o gateway. E a lógica
@@ -118,7 +119,7 @@ python3 -m serial.tools.miniterm /dev/serial0 115200   # precisa de: sudo apt in
 Na bancada pela USB, use o nome estável da porta em vez de `/dev/ttyUSB0`:
 `ls /dev/serial/by-id/` (algo como `usb-Silicon_Labs_CP2102...`).
 
-### 4.3 Mosquitto, Node-RED, InfluxDB e Grafana
+### 4.3 Mosquitto, Node-RED, PostgreSQL e db-writer
 
 Instale o Docker (`curl -fsSL https://get.docker.com | sh`, depois `sudo usermod -aG docker $USER` e
 entre de novo). Então:
@@ -129,10 +130,12 @@ cp .env.example .env                       # troque as senhas
 cd mosquitto
 docker run --rm -v "$PWD":/m eclipse-mosquitto:2 mosquitto_passwd -c -b /m/passwd bridge <senha-bridge>
 docker run --rm -v "$PWD":/m eclipse-mosquitto:2 mosquitto_passwd -b /m/passwd nodered <senha-nodered>
+docker run --rm -v "$PWD":/m eclipse-mosquitto:2 mosquitto_passwd -b /m/passwd dbwriter <senha-dbwriter>
 cd .. && docker compose up -d
 ```
 
-O Node-RED **não** precisa mais da porta serial no contêiner: ele só conversa com o Mosquitto.
+O Node-RED **não** precisa mais da porta serial no contêiner: ele conversa com o Mosquitto e lê o
+PostgreSQL. Dashboard em `http://<pi>:1880/dashboard`. Banco: [`banco-de-dados.md`](banco-de-dados.md).
 
 ## 5. Instalar o lora-ponte
 
@@ -259,7 +262,8 @@ usuário `nodered`. Depois:
 | Serviço do Pi vivo | `mqtt in` em `idc/gw1/gateway/status` |
 
 Para a interface modular: como o `+` do tópico pega todos os nós, um único fluxo atende qualquer
-quantidade de nós; o nome de cada um vem do cadastro em `cloud/node-red/tags.json`.
+quantidade de nós; o nome de cada nó e de cada canal vem do cadastro no banco (tabelas `no` e
+`canal`), que também guarda o histórico. Telas lendo o banco: [`guia-dashboard.md`](guia-dashboard.md).
 
 ## 9. Acesso pela internet
 

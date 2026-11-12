@@ -744,7 +744,7 @@ Coloque o `.bin` do nó em `gateway/ota/node.bin` (crie a pasta e ponha `gateway
 git clone https://github.com/victhores/projeto-idc-lora.git ~/projeto-idc-lora
 cd ~/projeto-idc-lora/gateway
 cp .env.example .env && nano .env              # senhas, porta serial, GPIO do reset
-docker compose up -d                           # Mosquitto, Node-RED, InfluxDB, Grafana, ota-http
+docker compose up -d                           # Mosquitto, Node-RED, PostgreSQL, db-writer, ota-http
 cd lora-bridge
 python3 -m venv --system-site-packages .venv
 .venv/bin/pip install -e .

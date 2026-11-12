@@ -17,7 +17,7 @@ professor costuma perguntar "por que não X?".
 | 7 | ~~Lógica de rede no firmware do gateway~~ → substituída pela 14 | | |
 | 8 | MQTT como contrato entre gateway e nuvem | Dashboard lendo a serial direto, sem broker | Vale 2 pontos e separa as partes da equipe |
 | 9 | Docker Compose no Pi | Instalação manual de cada serviço | Sobe tudo com um comando, em versões fixas |
-| 10 | InfluxDB + Grafana | MySQL / SQLite | Banco feito para séries temporais, com gráficos prontos |
+| 10 | PostgreSQL, lido pelo FlowFuse Dashboard | InfluxDB / FlowFuse Tables / SQLite / Grafana | Cadastro e leituras relacionados, SQL, uma única interface |
 | 11 | PlatformIO + Arduino + API `Radio` da Heltec | RadioHead / RadioLib / ESP-IDF puro | É a biblioteca da própria placa, e funcionou na bancada |
 | 12 | CI, CODEOWNERS e template de PR | Commits direto na `main` | Git é obrigatório e o histórico prova quem fez o quê |
 | 13 | Biblioteca da Heltec em vez da RadioHead | RadioHead com correções | Funcionou na bancada sem mexer no driver do rádio |
@@ -120,20 +120,35 @@ Tudo que a interface sabe vem de tópicos `idc/<gateway>/node/<id>/...`.
 
 ## 9. Docker Compose no Pi
 
-Mosquitto, Node-RED, InfluxDB e Grafana sobem com `docker compose up -d`.
+Mosquitto, Node-RED, PostgreSQL e db-writer sobem com `docker compose up -d`.
 
 - **Por quê:** qualquer membro reproduz o ambiente no próprio PC para testar, e o Pi pode ser
   reinstalado em minutos. As versões das imagens são fixas, então "funciona na minha máquina" vale para todos.
 - **Senhas fora do git:** `.env` e `passwd` estão no `.gitignore`; o repositório tem só `.env.example`.
 - **Broker sem acesso anônimo:** atende o RNF10 (segurança) com pouco esforço.
 
-## 10. InfluxDB + Grafana para o histórico
+## 10. PostgreSQL para o histórico, exibido no FlowFuse Dashboard (revisada em 10/11/2026)
 
-- **Por quê:** os dados são séries temporais (valor + horário). O InfluxDB é feito para isso:
-  grava rápido, apaga dados antigos sozinho (retenção de 30 dias configurada) e consulta por intervalo
-  de tempo. O Grafana já traz gráficos de tendência prontos, o que garante o ponto extra com pouco código.
-- **Alternativas:** MySQL ou PostgreSQL exigiriam modelar tabelas e montar os gráficos à mão. SQLite
-  funciona, mas sem retenção automática nem visualização.
+A estrutura inicial previa InfluxDB. Trocamos por PostgreSQL antes de gravar qualquer dado.
+Modelo e consultas em [`banco-de-dados.md`](banco-de-dados.md).
+
+- **Por quê:** o cadastro (nós, depois canais) e as leituras se relacionam. No PostgreSQL isso vira
+  tabelas com chave primária e estrangeira, e as consultas são em SQL, que a equipe e a banca conhecem.
+  O volume é pequeno (4 nós a 10 s ≈ 35 mil linhas por dia), então um banco relacional comum dá conta.
+- **Interface:** o histórico é exibido no próprio Node-RED com o FlowFuse Dashboard 2.0
+  (`@flowfuse/node-red-dashboard`, gratuito, Apache-2.0), que consulta o banco com
+  `node-red-contrib-postgresql`. Uma tela só para o estado ao vivo e a tendência (RF16), em vez de
+  Node-RED + Grafana. O banco entrega views prontas para cada tela (`v_estado_no`, `v_leitura`).
+- **Gravação:** serviço `db-writer` (Python, no Docker) assina o MQTT e grava. Fica fora do Node-RED
+  pelo mesmo motivo da decisão 14: lógica testável com `pytest`, e a interface só lê do banco.
+- **Alternativas:**
+  - InfluxDB: feito para séries temporais, mas sem relacionamentos e com linguagem própria (Flux).
+  - FlowFuse Tables (PostgreSQL gerenciado do Node-RED): não tem plano gratuito, depende de internet
+    (afeta o V10) e mudaria o setup do Node-RED. Como também é PostgreSQL, dá para migrar o mesmo schema.
+  - SQLite: sem acesso simultâneo pela rede (Node-RED e db-writer em processos diferentes).
+  - Grafana para os gráficos: bom para análise, mas seria uma segunda interface para operar e apresentar.
+- **Rever se:** o volume crescer muito. A extensão TimescaleDB acrescenta retenção automática e
+  agregação por hora sem mudar as tabelas.
 - **Pi 4 de 8 GB** aguenta tudo isso com folga.
 
 ## 11. Firmware: PlatformIO, Arduino e a biblioteca da Heltec
@@ -206,5 +221,5 @@ tem rádio LoRa). Ficou assim:
 | Monitor do 24 V (AIN2) | Não lido | Victor |
 | Diagnóstico (RF17) | `lora-ponte` publica perdidos, duplicados, `cmd/ack falhou` e saúde do enlace; falta erro de ADC e motivo do reset do nó | Victor |
 | OTA (bônus) | Para depois | Victor |
-| Flows do Node-RED | Arquivo vazio | Bruno |
-| Gravação no InfluxDB e dashboards do Grafana | Não implementado | Lucas |
+| Telas finais do dashboard | Exemplo com 3 páginas lendo o banco em `cloud/node-red/flows.json` ([guia](guia-dashboard.md)) | Bruno |
+| Banco com dados reais do `lora-ponte` (teste V11, 1 h) | Testado com o simulador do `lora-ponte`; falta bancada | Lucas |

@@ -7,8 +7,8 @@ LoRa32). O Heltec do gateway é só o modem LoRa do Pi; o serviço `lora-ponte` 
 de cada nó e publica tudo em MQTT, e o Node-RED (só MQTT) faz a supervisão.
 
 ```
-Campo ──fios──> Nó Heltec V3 (PCB) ──LoRa 916,8 MHz──> Heltec V3 (modem) ──UART──> lora-ponte no Pi ──MQTT──> Mosquitto ──> Node-RED
-                                                                                                                  └──> InfluxDB / Grafana
+Campo ──fios──> Nó Heltec V3 (PCB) ──LoRa 916,8 MHz──> Heltec V3 (modem) ──UART──> lora-ponte no Pi ──MQTT──> Mosquitto ──> Node-RED (FlowFuse Dashboard)
+                                                                                                                  └──> db-writer ──> PostgreSQL ──┘
 ```
 
 **Entrega e apresentação:** 04/12/2026. A PCI é feita pela própria equipe.
@@ -20,7 +20,7 @@ Campo ──fios──> Nó Heltec V3 (PCB) ──LoRa 916,8 MHz──> Heltec V
 | Victor ([@victhores](https://github.com/victhores)) | Hardware, PCI e firmware do nó e do gateway | `hardware/`, `firmware/` |
 | Fábio ([@fmandrade-cmd](https://github.com/fmandrade-cmd)) | Gateway no Raspberry Pi | `gateway/` |
 | Bruno ([@shioheii](https://github.com/shioheii)) | Nuvem e interface (Node-RED) | `cloud/node-red/`, `docs/` |
-| Lucas | Banco de dados e histórico (bônus) | serviços do banco em `gateway/docker-compose.yml`, `cloud/grafana/` |
+| Lucas | Banco de dados e histórico (bônus) | `gateway/db/`, `gateway/db-writer/` |
 
 ## Estrutura
 
@@ -29,8 +29,8 @@ Campo ──fios──> Nó Heltec V3 (PCB) ──LoRa 916,8 MHz──> Heltec V
 | `docs/` | Requisitos, arquitetura, [decisões técnicas](docs/decisoes-tecnicas.md), protocolo LoRa, tópicos MQTT, testes e evidências |
 | `firmware/no-gateway/` | Projeto PlatformIO do nó (`-e node`) e do modem do gateway (`-e gateway`); protocolo em `lib/protocolo` |
 | `gateway/lora-ponte/` | Serviço Python do Pi: modem LoRa ↔ MQTT, com simulador e testes |
-| `gateway/` | Docker Compose no Pi (Mosquitto, Node-RED, InfluxDB, Grafana) |
-| `cloud/` | Flows do Node-RED, cadastro de tags e dashboards do Grafana |
+| `gateway/` | Docker Compose no Pi (Mosquitto, Node-RED, PostgreSQL, db-writer), schema do banco (`db/`) e `db-writer/` |
+| `cloud/` | Flows do Node-RED (FlowFuse Dashboard), com telas de exemplo lendo o banco |
 | `hardware/` | KiCad da PCI, memória de cálculo, arquivos de fabricação e encapsulamento 3D |
 
 ## Como rodar
@@ -44,12 +44,15 @@ ambiente `node` ou `gateway` e usar Build/Upload. Formato das mensagens: [`docs/
 ```bash
 cd gateway
 cp .env.example .env            # preencher senhas
-docker compose up -d            # Mosquitto, Node-RED, InfluxDB, Grafana
+docker compose up -d            # Mosquitto, Node-RED, PostgreSQL, db-writer
 cd lora-ponte && sudo ./instalar.sh   # serviço modem LoRa <-> MQTT (systemd)
 ```
 
-Ver o tráfego: `mosquitto_sub -h <pi> -u <usuario> -P <senha> -t 'idc/#' -v`. Sem placas, o simulador
+Dashboard em `http://<pi>:1880/dashboard` (editor em `:1880`). Ver o tráfego:
+`mosquitto_sub -h <pi> -u <usuario> -P <senha> -t 'idc/#' -v`. Sem placas, o simulador
 (`python -m lora_ponte.simulador`) faz o papel do modem e dos nós.
+
+Banco: [`docs/banco-de-dados.md`](docs/banco-de-dados.md). Telas: [`docs/guia-dashboard.md`](docs/guia-dashboard.md).
 
 ## Como contribuir
 

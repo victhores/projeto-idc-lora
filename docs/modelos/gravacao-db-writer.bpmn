@@ -1,0 +1,216 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:modeler="http://camunda.org/schema/modeler/1.0" id="Definitions_dbwriter" targetNamespace="http://bpmn.io/schema/bpmn" exporter="Camunda Modeler" exporterVersion="5.0.0" modeler:executionPlatform="Camunda Cloud" modeler:executionPlatformVersion="8.6.0">
+  <bpmn:message id="Msg_Mqtt" name="mensagem MQTT do lora-ponte (node/+/telemetry, status, diag, cmd/ack; gateway/status, enlace)" />
+  <bpmn:process id="Processo_db_writer" name="Gravação MQTT → PostgreSQL (db-writer)" isExecutable="false">
+    <bpmn:documentation>Modelo do serviço gateway/db-writer. Ver docs/banco-de-dados.md.</bpmn:documentation>
+    <bpmn:startEvent id="Start_Msg" name="Mensagem MQTT recebida">
+      <bpmn:outgoing>F01</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="Def_Msg" messageRef="Msg_Mqtt" />
+    </bpmn:startEvent>
+    <bpmn:task id="Task_Topico" name="Identificar gateway, nó e tipo pelo tópico">
+      <bpmn:incoming>F01</bpmn:incoming>
+      <bpmn:outgoing>F02</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:exclusiveGateway id="Gw_Valido" name="Tópico e JSON válidos?">
+      <bpmn:incoming>F02</bpmn:incoming>
+      <bpmn:outgoing>F03</bpmn:outgoing>
+      <bpmn:outgoing>F04</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:task id="Task_Aviso" name="Registrar aviso no log">
+      <bpmn:incoming>F04</bpmn:incoming>
+      <bpmn:outgoing>F05</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:endEvent id="End_Invalida" name="Mensagem ignorada">
+      <bpmn:incoming>F05</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:exclusiveGateway id="Gw_Tipo" name="Tipo?">
+      <bpmn:incoming>F03</bpmn:incoming>
+      <bpmn:outgoing>F06</bpmn:outgoing>
+      <bpmn:outgoing>F07</bpmn:outgoing>
+      <bpmn:outgoing>F08</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:task id="Task_Telemetria" name="Montar linha da telemetria (DI, DO, AI, motivo, perdidos)">
+      <bpmn:incoming>F06</bpmn:incoming>
+      <bpmn:outgoing>F09</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:task id="Task_Status" name="Montar registro: status, diag, cmd/ack ou enlace">
+      <bpmn:incoming>F07</bpmn:incoming>
+      <bpmn:outgoing>F10</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:endEvent id="End_Outro" name="Outro tópico (ex.: cmd): não grava">
+      <bpmn:incoming>F08</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:exclusiveGateway id="Gw_Join" name="">
+      <bpmn:incoming>F09</bpmn:incoming>
+      <bpmn:incoming>F10</bpmn:incoming>
+      <bpmn:outgoing>F11</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:task id="Task_Cadastro" name="Cadastrar gateway e nó, se forem novos">
+      <bpmn:incoming>F11</bpmn:incoming>
+      <bpmn:outgoing>F12</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:task id="Task_Insert" name="Gravar no PostgreSQL (transação)">
+      <bpmn:incoming>F12</bpmn:incoming>
+      <bpmn:incoming>F16</bpmn:incoming>
+      <bpmn:outgoing>F13</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:exclusiveGateway id="Gw_Ok" name="Gravou?">
+      <bpmn:incoming>F13</bpmn:incoming>
+      <bpmn:outgoing>F14</bpmn:outgoing>
+      <bpmn:outgoing>F15</bpmn:outgoing>
+      <bpmn:outgoing>F17</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:endEvent id="End_Gravada" name="Dado gravado">
+      <bpmn:incoming>F14</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:task id="Task_Reconectar" name="Reconectar ao banco">
+      <bpmn:incoming>F15</bpmn:incoming>
+      <bpmn:outgoing>F16</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:endEvent id="End_Perdida" name="Erro no log: mensagem perdida">
+      <bpmn:incoming>F17</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="F01" sourceRef="Start_Msg" targetRef="Task_Topico" />
+    <bpmn:sequenceFlow id="F02" sourceRef="Task_Topico" targetRef="Gw_Valido" />
+    <bpmn:sequenceFlow id="F03" name="sim" sourceRef="Gw_Valido" targetRef="Gw_Tipo" />
+    <bpmn:sequenceFlow id="F04" name="não" sourceRef="Gw_Valido" targetRef="Task_Aviso" />
+    <bpmn:sequenceFlow id="F05" sourceRef="Task_Aviso" targetRef="End_Invalida" />
+    <bpmn:sequenceFlow id="F06" name="telemetry" sourceRef="Gw_Tipo" targetRef="Task_Telemetria" />
+    <bpmn:sequenceFlow id="F07" name="demais" sourceRef="Gw_Tipo" targetRef="Task_Status" />
+    <bpmn:sequenceFlow id="F08" name="outro" sourceRef="Gw_Tipo" targetRef="End_Outro" />
+    <bpmn:sequenceFlow id="F09" sourceRef="Task_Telemetria" targetRef="Gw_Join" />
+    <bpmn:sequenceFlow id="F10" sourceRef="Task_Status" targetRef="Gw_Join" />
+    <bpmn:sequenceFlow id="F11" sourceRef="Gw_Join" targetRef="Task_Cadastro" />
+    <bpmn:sequenceFlow id="F12" sourceRef="Task_Cadastro" targetRef="Task_Insert" />
+    <bpmn:sequenceFlow id="F13" sourceRef="Task_Insert" targetRef="Gw_Ok" />
+    <bpmn:sequenceFlow id="F14" name="sim" sourceRef="Gw_Ok" targetRef="End_Gravada" />
+    <bpmn:sequenceFlow id="F15" name="falhou (1ª vez)" sourceRef="Gw_Ok" targetRef="Task_Reconectar" />
+    <bpmn:sequenceFlow id="F16" name="tentar de novo" sourceRef="Task_Reconectar" targetRef="Task_Insert" />
+    <bpmn:sequenceFlow id="F17" name="falhou de novo" sourceRef="Gw_Ok" targetRef="End_Perdida" />
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="Diagrama">
+    <bpmndi:BPMNPlane id="Plano" bpmnElement="Processo_db_writer">
+      <bpmndi:BPMNShape id="Start_Msg_di" bpmnElement="Start_Msg">
+        <dc:Bounds x="152" y="202" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Topico_di" bpmnElement="Task_Topico">
+        <dc:Bounds x="230" y="180" width="130" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gw_Valido_di" bpmnElement="Gw_Valido" isMarkerVisible="true">
+        <dc:Bounds x="400" y="195" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Aviso_di" bpmnElement="Task_Aviso">
+        <dc:Bounds x="375" y="300" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Invalida_di" bpmnElement="End_Invalida">
+        <dc:Bounds x="407" y="420" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gw_Tipo_di" bpmnElement="Gw_Tipo" isMarkerVisible="true">
+        <dc:Bounds x="500" y="195" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Telemetria_di" bpmnElement="Task_Telemetria">
+        <dc:Bounds x="610" y="70" width="140" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Status_di" bpmnElement="Task_Status">
+        <dc:Bounds x="610" y="180" width="140" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Outro_di" bpmnElement="End_Outro">
+        <dc:Bounds x="662" y="322" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gw_Join_di" bpmnElement="Gw_Join" isMarkerVisible="true">
+        <dc:Bounds x="800" y="195" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Cadastro_di" bpmnElement="Task_Cadastro">
+        <dc:Bounds x="880" y="180" width="140" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Insert_di" bpmnElement="Task_Insert">
+        <dc:Bounds x="1070" y="180" width="140" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gw_Ok_di" bpmnElement="Gw_Ok" isMarkerVisible="true">
+        <dc:Bounds x="1260" y="195" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Gravada_di" bpmnElement="End_Gravada">
+        <dc:Bounds x="1362" y="202" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Reconectar_di" bpmnElement="Task_Reconectar">
+        <dc:Bounds x="1235" y="310" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Perdida_di" bpmnElement="End_Perdida">
+        <dc:Bounds x="1362" y="92" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="F01_di" bpmnElement="F01">
+        <di:waypoint x="188" y="220" />
+        <di:waypoint x="230" y="220" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F02_di" bpmnElement="F02">
+        <di:waypoint x="360" y="220" />
+        <di:waypoint x="400" y="220" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F03_di" bpmnElement="F03">
+        <di:waypoint x="450" y="220" />
+        <di:waypoint x="500" y="220" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F04_di" bpmnElement="F04">
+        <di:waypoint x="425" y="245" />
+        <di:waypoint x="425" y="300" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F05_di" bpmnElement="F05">
+        <di:waypoint x="425" y="380" />
+        <di:waypoint x="425" y="420" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F06_di" bpmnElement="F06">
+        <di:waypoint x="525" y="195" />
+        <di:waypoint x="525" y="110" />
+        <di:waypoint x="610" y="110" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F07_di" bpmnElement="F07">
+        <di:waypoint x="550" y="220" />
+        <di:waypoint x="610" y="220" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F08_di" bpmnElement="F08">
+        <di:waypoint x="525" y="245" />
+        <di:waypoint x="525" y="340" />
+        <di:waypoint x="662" y="340" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F09_di" bpmnElement="F09">
+        <di:waypoint x="750" y="110" />
+        <di:waypoint x="825" y="110" />
+        <di:waypoint x="825" y="195" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F10_di" bpmnElement="F10">
+        <di:waypoint x="750" y="220" />
+        <di:waypoint x="800" y="220" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F11_di" bpmnElement="F11">
+        <di:waypoint x="850" y="220" />
+        <di:waypoint x="880" y="220" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F12_di" bpmnElement="F12">
+        <di:waypoint x="1020" y="220" />
+        <di:waypoint x="1070" y="220" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F13_di" bpmnElement="F13">
+        <di:waypoint x="1210" y="220" />
+        <di:waypoint x="1260" y="220" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F14_di" bpmnElement="F14">
+        <di:waypoint x="1310" y="220" />
+        <di:waypoint x="1362" y="220" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F15_di" bpmnElement="F15">
+        <di:waypoint x="1285" y="245" />
+        <di:waypoint x="1285" y="310" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F16_di" bpmnElement="F16">
+        <di:waypoint x="1235" y="350" />
+        <di:waypoint x="1140" y="350" />
+        <di:waypoint x="1140" y="260" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F17_di" bpmnElement="F17">
+        <di:waypoint x="1285" y="195" />
+        <di:waypoint x="1285" y="110" />
+        <di:waypoint x="1362" y="110" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

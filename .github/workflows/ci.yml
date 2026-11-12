@@ -33,3 +33,14 @@ jobs:
       - run: pip install -r gateway/lora-ponte/requirements-dev.txt
       - name: Testes
         run: python -m pytest -v gateway/lora-ponte/tests
+
+  db-writer:
+    # Gravacao MQTT -> PostgreSQL (banco de historico)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e "gateway/db-writer[dev]"
+      - run: pytest gateway/db-writer

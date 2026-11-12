@@ -1,6 +1,7 @@
 # Servicos do gateway no Raspberry Pi 4. Subir com: docker compose up -d
 # O modem LoRa e lido pelo servico lora-ponte (systemd, fora do Docker: ver lora-ponte/), que
-# publica no Mosquitto. O Node-RED so usa MQTT (servidor "mosquitto", porta 1883).
+# publica no Mosquitto. O db-writer grava o MQTT no PostgreSQL; o Node-RED usa o MQTT (servidor
+# "mosquitto", porta 1883) e le o banco (servidor "postgres").
 # Guia: docs/gateway-raspberry-pi.md
 
 services:
@@ -14,8 +15,10 @@ services:
       - ./mosquitto/passwd:/mosquitto/config/passwd
       - mosquitto-data:/mosquitto/data
 
+  # Interface (Bruno): Node-RED + FlowFuse Dashboard 2.0 em http://<pi>:1880/dashboard.
+  # Os flows ficam no repositorio (cloud/node-red/flows.json); senhas so por variavel de ambiente.
   node-red:
-    image: nodered/node-red:4.0
+    build: ../cloud/node-red
     restart: unless-stopped
     ports:
       - "1880:1880"
@@ -24,37 +27,58 @@ services:
       - ../cloud/node-red:/data/projeto:rw
     environment:
       - TZ=America/Sao_Paulo
+      - FLOWS=/data/projeto/flows.json
+      - GATEWAY_ID=${GATEWAY_ID}
+      - PGHOST=postgres
+      - PGPORT=5432
+      - PGDATABASE=${POSTGRES_DB}
+      - PGUSER=dashboard
+      - PGPASSWORD=${DASHBOARD_DB_PASSWORD}
     depends_on:
       - mosquitto
+      - postgres
 
-  # Banco de dados (bonus) - responsavel: Lucas
-  influxdb:
-    image: influxdb:2.7
+  # Banco de dados (bonus) - responsavel: Lucas. Schema e dados iniciais em db/.
+  postgres:
+    image: postgres:16
     restart: unless-stopped
     ports:
-      - "8086:8086"
-    env_file: .env
+      - "5432:5432"
     environment:
-      - DOCKER_INFLUXDB_INIT_MODE=setup
-      - DOCKER_INFLUXDB_INIT_ORG=idc
-      - DOCKER_INFLUXDB_INIT_BUCKET=telemetria
-      - DOCKER_INFLUXDB_INIT_RETENTION=30d
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
+      - DASHBOARD_DB_PASSWORD=${DASHBOARD_DB_PASSWORD}
+      - TZ=UTC
     volumes:
-      - influxdb-data:/var/lib/influxdb2
+      - ./db:/docker-entrypoint-initdb.d:ro
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
-  grafana:
-    image: grafana/grafana-oss:11.2.0
+  # Grava no Postgres o que chega no MQTT (telemetria e status)
+  db-writer:
+    build: ./db-writer
     restart: unless-stopped
-    ports:
-      - "3000:3000"
-    volumes:
-      - grafana-data:/var/lib/grafana
-      - ../cloud/grafana:/etc/grafana/provisioning/dashboards/projeto:ro
+    environment:
+      - MQTT_HOST=mosquitto
+      - MQTT_PORT=1883
+      - MQTT_USER=${DB_WRITER_MQTT_USER}
+      - MQTT_PASSWORD=${DB_WRITER_MQTT_PASSWORD}
+      - PGHOST=postgres
+      - PGUSER=${POSTGRES_USER}
+      - PGPASSWORD=${POSTGRES_PASSWORD}
+      - PGDATABASE=${POSTGRES_DB}
     depends_on:
-      - influxdb
+      mosquitto:
+        condition: service_started
+      postgres:
+        condition: service_healthy
 
 volumes:
   mosquitto-data:
   node-red-data:
-  influxdb-data:
-  grafana-data:
+  postgres-data:

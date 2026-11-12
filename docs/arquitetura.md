@@ -5,8 +5,8 @@ Campo ──fios──> Nó Heltec V3 (PCB) ──LoRa 916,8 MHz──> Heltec V
                                                        (só repassa)          (USB na      ├─ lora-ponte: entende os pacotes,
                                                                               bancada,    │  ACK, offline, comandos -> MQTT
                                                                               Wi-Fi       ├─ Mosquitto
-                                                                              opcional)   ├─ Node-RED (só MQTT) ──> internet
-                                                                                          └─ InfluxDB / Grafana
+                                                                              opcional)   ├─ db-writer ──> PostgreSQL (histórico)
+                                                                                          └─ Node-RED + FlowFuse Dashboard ──> internet
 ```
 
 Guia passo a passo do gateway: [`gateway-raspberry-pi.md`](gateway-raspberry-pi.md).
@@ -32,8 +32,11 @@ O gateway tem duas camadas, como no LoRaWAN (gateway que só repassa + servidor 
   (~33 s), mantém a fila de comandos (3 tentativas) e publica tudo no Mosquitto
   ([`topicos-mqtt.md`](topicos-mqtt.md)). Também vigia o enlace com o modem: reabre a porta, troca de
   canal se houver mais de um e publica o alarme `gateway/enlace`.
-- **Mosquitto, Node-RED, InfluxDB e Grafana** sobem pelo `gateway/docker-compose.yml`. O Node-RED só
-  usa MQTT.
+- **Mosquitto, Node-RED, PostgreSQL e db-writer** sobem pelo `gateway/docker-compose.yml`. O db-writer
+  assina o MQTT e grava o histórico no PostgreSQL ([`banco-de-dados.md`](banco-de-dados.md)).
+- **Interface:** Node-RED com o FlowFuse Dashboard 2.0 (`@flowfuse/node-red-dashboard`). Usa o MQTT para
+  o que é ao vivo e para comandos, e lê o PostgreSQL para histórico, cadastro e diagnóstico
+  ([`guia-dashboard.md`](guia-dashboard.md)).
 
 Formato dos pacotes LoRa: [`protocolo-lora.md`](protocolo-lora.md).
 

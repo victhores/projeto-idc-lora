@@ -16,6 +16,8 @@ __pycache__/
 .env
 secrets.h
 gateway/mosquitto/passwd
+cloud/node-red/flows_cred.json
+cloud/node-red/.flows*.backup
 
 # KiCad
 *-backups/

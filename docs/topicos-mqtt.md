@@ -1,7 +1,7 @@
 # Tópicos MQTT
 
 Quem publica e assina estes tópicos no Pi é o serviço `lora-ponte` (`gateway/lora-ponte`). O
-Node-RED, o InfluxDB e qualquer outro cliente só precisam do MQTT. Guia: [`gateway-raspberry-pi.md`](gateway-raspberry-pi.md).
+Node-RED, o db-writer (que grava no banco) e qualquer outro cliente só precisam do MQTT. Guia: [`gateway-raspberry-pi.md`](gateway-raspberry-pi.md).
 
 - Prefixo: `idc/<gw>/`, com `<gw>` = `GATEWAY_ID` (padrão `gw1`).
 - `<id>` = `nodeId` do nó (16 bits do MAC) em **hexadecimal maiúsculo com 4 dígitos**, igual à tela
