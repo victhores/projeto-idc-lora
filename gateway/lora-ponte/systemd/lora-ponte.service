@@ -1,0 +1,25 @@
+# Serviço do Raspberry Pi entre o modem LoRa e o MQTT. Instalado pelo instalar.sh.
+#   sudo systemctl status lora-ponte        estado
+#   journalctl -u lora-ponte -f             log ao vivo
+[Unit]
+Description=lora-ponte: modem LoRa <-> MQTT (Projeto IdC)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=lora-ponte
+Group=lora-ponte
+# dialout: acesso a /dev/serial0 e /dev/ttyUSB*; gpio: reset do modem pelo GPIO17
+SupplementaryGroups=dialout gpio
+EnvironmentFile=/etc/lora-ponte.env
+WorkingDirectory=/opt/lora-ponte
+ExecStart=/opt/lora-ponte/venv/bin/python -m lora_ponte
+# Caiu? Volta em 3 s, sempre. O systemd também sobe o serviço no boot.
+Restart=always
+RestartSec=3
+# Sem buffer no stdout: o log aparece na hora no journalctl
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

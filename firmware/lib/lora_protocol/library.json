@@ -1,7 +1,0 @@
-{
-  "name": "lora_protocol",
-  "version": "0.1.0",
-  "description": "Protocolo LoRa ponto a ponto do projeto (pacote, CRC, COBS). Sem dependencia de Arduino.",
-  "frameworks": "*",
-  "platforms": "*"
-}

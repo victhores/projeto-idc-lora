@@ -7,37 +7,29 @@ on:
 
 jobs:
   firmware:
+    # No e gateway num so projeto PlatformIO
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        project: [node, gateway-radio]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
         with:
           path: ~/.platformio
-          key: pio-${{ hashFiles('firmware/*/platformio.ini') }}
+          key: pio-no-gateway-${{ hashFiles('firmware/no-gateway/platformio.ini') }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install platformio
-      - name: Compilar
-        run: |
-          if [ "${{ matrix.project }}" = "node" ]; then
-            pio run -d firmware/node -e heltec_v3 -e heltec_v3_radiolib -e ping_a
-          else
-            pio run -d firmware/gateway-radio -e heltec_v3 -e heltec_v3_radiolib
-          fi
-      - name: Testes do protocolo (PC)
-        if: matrix.project == 'node'
-        run: pio test -d firmware/node -e native
+      - name: Compilar no, modem do gateway (com e sem Wi-Fi) e gateway legado
+        run: pio run -d firmware/no-gateway -e node -e gateway -e gateway_wifi -e gateway_legado
 
-  gateway:
+  lora-ponte:
+    # Servico do Raspberry Pi: testes de logica, enlace com o simulador e contrato C x Python
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-      - run: pip install -e "gateway/lora-bridge[dev]"
-      - run: pytest gateway/lora-bridge
+          python-version: "3.11"   # a do Raspberry Pi OS Bookworm
+      - run: pip install -r gateway/lora-ponte/requirements-dev.txt
+      - name: Testes
+        run: python -m pytest -v gateway/lora-ponte/tests
