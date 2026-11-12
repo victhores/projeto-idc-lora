@@ -339,7 +339,7 @@
             ]
         ],
         "name": "v_estado_no",
-        "query": "SELECT no_id, coalesce(nome, '(sem nome)') AS nome, online, ultimo_contato, rssi, uptime_s\nFROM v_estado_no\nORDER BY no_id;",
+        "query": "SELECT no_id, coalesce(nome, '(sem nome)') AS nome, online, ultimo_contato, ultimo_motivo, rssi, snr\nFROM v_estado_no\nORDER BY no_id;",
         "postgreSQLConfig": "c0ffee0000000001",
         "split": false,
         "rowsPerMsg": 1,
@@ -357,7 +357,7 @@
             ]
         ],
         "name": "formatar estado",
-        "func": "const quando = (ts) => ts ? new Date(ts).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '—';\nmsg.payload = msg.payload.map(r => ({\n    'Nó': r.no_id,\n    'Nome': r.nome,\n    'Estado': r.online ? 'online' : 'offline',\n    'Último contato': quando(r.ultimo_contato),\n    'RSSI (dBm)': r.rssi ?? '—',\n    'Ligado há (min)': r.uptime_s == null ? '—' : Math.floor(r.uptime_s / 60),\n}));\nreturn msg;",
+        "func": "const quando = (ts) => ts ? new Date(ts).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '—';\nmsg.payload = msg.payload.map(r => ({\n    'Nó': r.no_id,\n    'Nome': r.nome,\n    'Estado': r.online ? 'online' : 'offline',\n    'Último contato': quando(r.ultimo_contato),\n    'Último motivo': r.ultimo_motivo ?? '—',\n    'RSSI (dBm)': r.rssi ?? '—',\n    'SNR (dB)': r.snr ?? '—',\n}));\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -423,7 +423,7 @@
             ]
         ],
         "name": "v_diagnostico_no",
-        "query": "SELECT no_id, coalesce(nome, '(sem nome)') AS nome, leituras_24h, rssi_medio_24h,\n       quedas_24h, reinicios_24h\nFROM v_diagnostico_no\nORDER BY no_id;",
+        "query": "SELECT no_id, coalesce(nome, '(sem nome)') AS nome, leituras_24h, perdidos_24h,\n       rssi_medio_24h, quedas_24h, reinicios_24h, comandos_sem_ack_24h\nFROM v_diagnostico_no\nORDER BY no_id;",
         "postgreSQLConfig": "c0ffee0000000001",
         "split": false,
         "rowsPerMsg": 1,
@@ -441,7 +441,7 @@
             ]
         ],
         "name": "formatar diagnóstico",
-        "func": "msg.payload = msg.payload.map(r => ({\n    'Nó': r.no_id,\n    'Nome': r.nome,\n    'Leituras': Number(r.leituras_24h),\n    'RSSI médio (dBm)': r.rssi_medio_24h ?? '—',\n    'Quedas': Number(r.quedas_24h),\n    'Reinícios': Number(r.reinicios_24h),\n}));\nreturn msg;",
+        "func": "msg.payload = msg.payload.map(r => ({\n    'Nó': r.no_id,\n    'Nome': r.nome,\n    'Leituras': Number(r.leituras_24h),\n    'Perdidos': Number(r.perdidos_24h),\n    'RSSI médio (dBm)': r.rssi_medio_24h ?? '—',\n    'Quedas': Number(r.quedas_24h),\n    'Reinícios': Number(r.reinicios_24h),\n    'Comandos sem ACK': Number(r.comandos_sem_ack_24h),\n}));\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -870,14 +870,14 @@
         "height": "0",
         "options": [
             {
-                "label": "Nó (ex.: 03)",
+                "label": "Nó (ex.: 1111)",
                 "key": "no",
                 "type": "text",
                 "required": true,
                 "rows": null
             },
             {
-                "label": "Canal (di0..di3, do0, do1, ai0, ai1)",
+                "label": "Canal (di1..di4, do1, do2, ai1, ai2)",
                 "key": "canal",
                 "type": "text",
                 "required": true,
@@ -935,7 +935,7 @@
             ]
         ],
         "name": "montar UPDATE",
-        "func": "const f = msg.payload;\nmsg.params = [env.get('GATEWAY_ID') || 'gw1', String(f.no).trim(), String(f.canal).trim().toLowerCase(),\n              f.nome, f.unidade || '', f.descricao || ''];\nreturn msg;",
+        "func": "const f = msg.payload;\nmsg.params = [env.get('GATEWAY_ID') || 'gw1', String(f.no).trim().toUpperCase(), String(f.canal).trim().toLowerCase(),\n              f.nome, f.unidade || '', f.descricao || ''];\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
