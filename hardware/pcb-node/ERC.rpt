@@ -1,0 +1,75 @@
+ERC report (2026-10-29T19:56:42, Encoding UTF8)
+Report includes: Errors, Warnings, Exclusions
+
+***** Sheet /
+[lib_symbol_issues]: O símbolo TSR_1-2450 não foi encontrado na biblioteca 'Regulator_Switching'
+    ; warning
+    @(5200 mils, 2950 mils): Symbol U1 [TSR_1-2450]
+[same_local_global_label]: Local and global labels have same name
+    ; warning
+    @(5450 mils, 13450 mils): Symbol #PWR062 Hidden pin 1 [GND, Alimentação de entrada, Linha]
+    @(9950 mils, 6300 mils): Label 'GND'
+[lib_symbol_mismatch]: O símbolo 'LED' não bate com a cópia existente na biblioteca 'Device'
+    ; warning
+    @(7050 mils, 4250 mils): Symbol D4 [LED]
+[lib_symbol_mismatch]: O símbolo 'LED' não bate com a cópia existente na biblioteca 'Device'
+    ; warning
+    @(7050 mils, 7350 mils): Symbol D21 [LED]
+[lib_symbol_mismatch]: O símbolo 'LED' não bate com a cópia existente na biblioteca 'Device'
+    ; warning
+    @(7050 mils, 8650 mils): Symbol D22 [LED]
+[lib_symbol_mismatch]: O símbolo 'LED' não bate com a cópia existente na biblioteca 'Device'
+    ; warning
+    @(7050 mils, 9950 mils): Symbol D23 [LED]
+[lib_symbol_mismatch]: O símbolo 'LED' não bate com a cópia existente na biblioteca 'Device'
+    ; warning
+    @(7050 mils, 11250 mils): Symbol D24 [LED]
+[lib_symbol_mismatch]: O símbolo 'PC817' não bate com a cópia existente na biblioteca 'Isolator'
+    ; warning
+    @(8900 mils, 7350 mils): Symbol U11 [PC817]
+[lib_symbol_mismatch]: O símbolo 'PC817' não bate com a cópia existente na biblioteca 'Isolator'
+    ; warning
+    @(8900 mils, 8650 mils): Symbol U12 [PC817]
+[lib_symbol_mismatch]: O símbolo 'PC817' não bate com a cópia existente na biblioteca 'Isolator'
+    ; warning
+    @(8900 mils, 9950 mils): Symbol U13 [PC817]
+[lib_symbol_mismatch]: O símbolo 'PC817' não bate com a cópia existente na biblioteca 'Isolator'
+    ; warning
+    @(8900 mils, 11250 mils): Symbol U14 [PC817]
+[same_local_global_label]: Local and global labels have same name
+    ; warning
+    @(14450 mils, 2950 mils): Symbol #PWR032 Hidden pin 1 [+3V3, Alimentação de entrada, Linha]
+    @(11550 mils, 6300 mils): Label '+3V3'
+[lib_symbol_mismatch]: O símbolo 'LED' não bate com a cópia existente na biblioteca 'Device'
+    ; warning
+    @(17250 mils, 4250 mils): Symbol D43 [LED]
+[lib_symbol_mismatch]: O símbolo 'LED' não bate com a cópia existente na biblioteca 'Device'
+    ; warning
+    @(17250 mils, 8150 mils): Symbol D44 [LED]
+[lib_symbol_mismatch]: O símbolo 'MAX3485' não bate com a cópia existente na biblioteca 'Interface_UART'
+    ; warning
+    @(18300 mils, 12750 mils): Symbol U21 [MAX3485]
+[same_local_global_label]: Local and global labels have same name
+    ; warning
+    @(18750 mils, 4250 mils): Symbol #PWR052 Hidden pin 1 [+24V, Alimentação de entrada, Linha]
+    @(9150 mils, 6300 mils): Label '+24V'
+[lib_symbol_mismatch]: O símbolo 'Jumper_3_Open' não bate com a cópia existente na biblioteca 'Jumper'
+    ; warning
+    @(19100 mils, 4250 mils): Symbol JP2 [Jumper_3_Open]
+[lib_symbol_mismatch]: O símbolo 'Jumper_3_Open' não bate com a cópia existente na biblioteca 'Jumper'
+    ; warning
+    @(19100 mils, 8150 mils): Symbol JP3 [Jumper_3_Open]
+[lib_symbol_mismatch]: O símbolo 'BC337' não bate com a cópia existente na biblioteca 'Transistor_BJT'
+    ; warning
+    @(20950 mils, 1650 mils): Symbol Q1 [BC337]
+[lib_symbol_mismatch]: O símbolo 'BC337' não bate com a cópia existente na biblioteca 'Transistor_BJT'
+    ; warning
+    @(20950 mils, 5550 mils): Symbol Q2 [BC337]
+
+ ** ERC messages: 20  Errors 0  Warnings 20
+
+ ** Ignored checks:
+    - Global label only appears once in the schematic
+    - Four connection points are joined together
+    - SPICE model issue
+    - Assigned footprint doesn't match footprint filters

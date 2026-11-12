@@ -1,32 +1,52 @@
 # Arquitetura
 
-Quatro camadas: nó (Heltec V3 sobre a PCB), rádio do gateway (Heltec V3 ligado ao Pi por USB),
-serviços no Raspberry Pi 4 (lora-bridge, Mosquitto, Node-RED, PostgreSQL) e acesso pela nuvem.
-O MQTT é o contrato central: tudo que o Node-RED sabe vem de tópicos MQTT.
+```
+Campo ──fios──> Nó Heltec V3 (PCB) ──LoRa 916,8 MHz──> Heltec V3 "modem" ──UART 3,3 V──> Raspberry Pi 4
+                                                       (só repassa)          (USB na      ├─ lora-ponte: entende os pacotes,
+                                                                              bancada,    │  ACK, offline, comandos -> MQTT
+                                                                              Wi-Fi       ├─ Mosquitto
+                                                                              opcional)   ├─ db-writer ──> PostgreSQL (histórico)
+                                                                                          └─ Node-RED + FlowFuse Dashboard ──> internet
+```
+
+Guia passo a passo do gateway: [`gateway-raspberry-pi.md`](gateway-raspberry-pi.md).
 
 ## Nó
 
-- **Hardware:** placa-base com bornes 5,08 mm onde o Heltec V3 encaixa. Fonte 24 V → buck 5 V
-  com PTC, proteção de polaridade e TVS; entradas com optoacoplador; saídas com opto + MOSFET;
-  analógicas com divisor, buffer e ADS1115 (I²C). Ver `hardware/`.
-- **Firmware:** PlatformIO + Arduino, módulos `io`, `analog`, `radio`, `protocol`
-  (`firmware/lib/lora_protocol`), `config` (NVS), `diag`, `display` (OLED), `ota`.
+- **Hardware:** placa-base onde o Heltec V3 encaixa. Fonte 24 V → 5 V, entradas com PC817,
+  saídas a relé, analógicas 0–10 V com divisor 22k/10k e ADS1115 (I²C 41/42). Ver `hardware/`.
+- **Firmware:** `firmware/no-gateway`, ambiente `node`. Lê DI com debounce, AI pelo ADS1115 sem
+  bloquear, aciona DO por comando e manda STATUS periódico e por exceção. Watchdog do loop ligado.
 
 ## Gateway
 
-- **gateway-radio:** só repassa pacotes entre o LoRa e a serial (COBS). Nada de lógica.
-- **lora-bridge (Python, systemd):** valida CRC, descarta duplicados, publica JSON em MQTT,
-  detecta nós offline, encaminha comandos (fila e retransmissão).
-- **Docker Compose:** Mosquitto, Node-RED, PostgreSQL, db-writer (MQTT → banco).
-- **Interface:** Node-RED com o FlowFuse Dashboard 2.0 (`@flowfuse/node-red-dashboard`), lendo o estado
-  ao vivo do MQTT e o histórico do PostgreSQL.
+O gateway tem duas camadas, como no LoRaWAN (gateway que só repassa + servidor de rede):
+
+- **Heltec V3 do gateway = modem LoRa** (`firmware/no-gateway`, ambiente `gateway`): aceita os quadros
+  com `NET_ID` e CRC certos e os repassa ao Pi com RSSI/SNR; transmite o que o Pi mandar. Não sabe o que
+  é DI, DO, AI nem quais nós existem, então nunca precisa ser regravado por causa de um nó novo. Fala
+  pela UART dos pinos 47/48 (ligada ao GPIO14/15 do Pi), pela USB e, no ambiente `gateway_wifi`, por
+  UDP, tudo ao mesmo tempo. Heartbeat a cada 1 s. Formato: [`enlace-modem-pi.md`](enlace-modem-pi.md).
+- **Raspberry Pi 4, serviço `lora-ponte`** (`gateway/lora-ponte`, Python, systemd): decodifica os
+  STATUS, responde o ACK das mudanças de DI, descarta duplicados, conta perdidos, detecta nós offline
+  (~33 s), mantém a fila de comandos (3 tentativas) e publica tudo no Mosquitto
+  ([`topicos-mqtt.md`](topicos-mqtt.md)). Também vigia o enlace com o modem: reabre a porta, troca de
+  canal se houver mais de um e publica o alarme `gateway/enlace`.
+- **Mosquitto, Node-RED, PostgreSQL e db-writer** sobem pelo `gateway/docker-compose.yml`. O db-writer
+  assina o MQTT e grava o histórico no PostgreSQL ([`banco-de-dados.md`](banco-de-dados.md)).
+- **Interface:** Node-RED com o FlowFuse Dashboard 2.0 (`@flowfuse/node-red-dashboard`). Usa o MQTT para
+  o que é ao vivo e para comandos, e lê o PostgreSQL para histórico, cadastro e diagnóstico
+  ([`guia-dashboard.md`](guia-dashboard.md)).
+
+Formato dos pacotes LoRa: [`protocolo-lora.md`](protocolo-lora.md).
 
 ## Nuvem
 
-Mosquitto do Pi com bridge para um broker gratuito (ex.: HiveMQ Cloud) e acesso remoto ao
-Node-RED por túnel (Cloudflare Tunnel ou Tailscale). A definir com a equipe.
+O Node-RED roda no próprio Pi e é acessado pela internet por túnel (Tailscale Funnel, recomendado, ou
+Cloudflare Tunnel), com senha. Opcional: bridge do Mosquitto para um broker gratuito (trecho comentado
+em `gateway/mosquitto/mosquitto.conf`). Ver [`gateway-raspberry-pi.md`](gateway-raspberry-pi.md#9-acesso-pela-internet).
 
-## OTA (bônus)
+## OTA (bônus, depois)
 
-Comando por LoRa (`CMD_CONFIG`) manda o nó ligar o Wi-Fi e baixar o `.bin` do Pi por HTTP.
-OTA só por LoRa seria lento demais.
+Ideia: um comando por LoRa manda o nó ligar o Wi-Fi e baixar o `.bin` do Pi por HTTP.
+Ainda não implementado.

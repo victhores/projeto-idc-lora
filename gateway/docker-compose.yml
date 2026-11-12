@@ -1,5 +1,8 @@
 # Servicos do gateway no Raspberry Pi 4. Subir com: docker compose up -d
-# O lora-bridge roda fora do Docker (systemd), por causa do acesso a serial USB.
+# O modem LoRa e lido pelo servico lora-ponte (systemd, fora do Docker: ver lora-ponte/), que
+# publica no Mosquitto. O db-writer grava o MQTT no PostgreSQL; o Node-RED usa o MQTT (servidor
+# "mosquitto", porta 1883) e le o banco (servidor "postgres").
+# Guia: docs/gateway-raspberry-pi.md
 
 services:
   mosquitto:

@@ -60,8 +60,8 @@ flowchart LR
     PROT -- "+24V" --> RELE
     PROT -- "+24V (monitor)" --> ADS
     BUCK -- "+5V" --> RELE
-    DIIN --> OPTO -- "GPIO 4-7" --> ESP
-    ESP -- "GPIO 47, 48" --> RELE --> DOOUT
+    DIIN --> OPTO -- "GPIO 47, 48, 33, 34" --> ESP
+    ESP -- "GPIO 4, 5" --> RELE --> DOOUT
     AIIN --> DIV --> ADS -- "I2C GPIO 41/42" --> ESP
     ESP -. "I2C" .-> DAC
     ESP -. "UART GPIO 19/20/40" .-> RS485
@@ -97,7 +97,7 @@ flowchart LR
   LED do opto não queima.
 - **LED amarelo em série:** mostra o estado da entrada sem precisar de PC (ajuda na banca, V02).
 - **Lado do ESP32:** pull-up de 10k para 3V3 e 10 nF de filtro. Lógica invertida: entrada em
-  24 V → GPIO em 0. Já está no `board_pins.h` como `DI_ACTIVE_LEVEL LOW`.
+  24 V → GPIO em 0. O firmware lê "ativo" como nível baixo (`lerEntradasDigitais()` no `src/node/main.cpp`).
 - **Isolação:** o lado de campo (DIx, COM) não tem ligação elétrica com o GND da placa. O teste
   V02 de continuidade passa.
 
@@ -130,13 +130,13 @@ flowchart LR
 ## Mapa de pinos do Heltec V3
 
 Pinos conferidos no manual oficial (HTIT-WB32LA_V3 Rev 1.1). A Heltec recomenda para uso externo
-os GPIOs 1, 2, 4–7, 19, 20, 47 e 48. Evitamos 33–38 (flash), 26, 21 (reset do OLED), 0 (botão),
+os GPIOs 1, 2, 4–7, 19, 20, 47 e 48. Evitamos 35–38, 26, 21 (reset do OLED), 0 (botão),
 35/36 (LED e Vext), 37/1 (leitura de bateria) e 43/44 (USB-serial).
 
 | Função | GPIO | Barra/pino do Heltec | Obs. |
 | --- | --- | --- | --- |
-| DI1..DI4 | 4, 5, 6, 7 | J3-15..18 | Lógica invertida |
-| DO1, DO2 | 47, 48 | J2-13, J2-14 | Antes eram 45/46, que são pinos de strapping. Trocados |
+| DI1..DI4 | 47, 48, 33, 34 | J2-13, J2-14, J2-12, J2-11 | Lógica invertida. Mesmos pinos do firmware validado na bancada (10/11/2026). 33/34 estão livres no ESP32-S3FN8 do V3 (sem PSRAM) |
+| DO1, DO2 | 4, 5 | J3-15, J3-16 | Antes eram 45/46 (strapping) e depois 47/48. GPIO 6 e 7 ficam livres |
 | I2C SDA / SCL | 41 / 42 | J3-8 / J3-7 | I2C padrão da placa no Arduino |
 | ALERT do ADS1115 | 2 | J3-13 | Opcional |
 | RS-485 TX / RX / DE | 19 / 20 / 40 | J2-18 / J2-17 / J3-9 | Fase 2 |
@@ -145,7 +145,7 @@ os GPIOs 1, 2, 4–7, 19, 20, 47 e 48. Evitamos 33–38 (flash), 26, 21 (reset d
 | 3V3 (saída do LDO do Heltec) | — | J3-2, J3-3 | Alimenta ADS1115, pull-ups e MAX3485 |
 | GND | — | J2-1, J3-1 | |
 
-O `firmware/node/include/board_pins.h` já está atualizado com esta tabela.
+Os pinos do firmware ficam em `firmware/no-gateway/lib/protocolo/pinos.h`.
 
 ## Consumo estimado (5 V)
 
