@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:modeler="http://camunda.org/schema/modeler/1.0" id="Definitions_dbwriter" targetNamespace="http://bpmn.io/schema/bpmn" exporter="Camunda Modeler" exporterVersion="5.0.0" modeler:executionPlatform="Camunda Cloud" modeler:executionPlatformVersion="8.6.0">
-  <bpmn:message id="Msg_Mqtt" name="mensagem MQTT (idc/+/node/+/telemetry, status, gateway/status)" />
+  <bpmn:message id="Msg_Mqtt" name="mensagem MQTT do lora-ponte (node/+/telemetry, status, diag, cmd/ack; gateway/status, enlace)" />
   <bpmn:process id="Processo_db_writer" name="Gravação MQTT → PostgreSQL (db-writer)" isExecutable="false">
     <bpmn:documentation>Modelo do serviço gateway/db-writer. Ver docs/banco-de-dados.md.</bpmn:documentation>
     <bpmn:startEvent id="Start_Msg" name="Mensagem MQTT recebida">
@@ -29,15 +29,15 @@
       <bpmn:outgoing>F07</bpmn:outgoing>
       <bpmn:outgoing>F08</bpmn:outgoing>
     </bpmn:exclusiveGateway>
-    <bpmn:task id="Task_Telemetria" name="Montar linha da telemetria (DI, DO, AI, RSSI, uptime)">
+    <bpmn:task id="Task_Telemetria" name="Montar linha da telemetria (DI, DO, AI, motivo, perdidos)">
       <bpmn:incoming>F06</bpmn:incoming>
       <bpmn:outgoing>F09</bpmn:outgoing>
     </bpmn:task>
-    <bpmn:task id="Task_Status" name="Montar estado online/offline (nó ou gateway)">
+    <bpmn:task id="Task_Status" name="Montar registro: status, diag, cmd/ack ou enlace">
       <bpmn:incoming>F07</bpmn:incoming>
       <bpmn:outgoing>F10</bpmn:outgoing>
     </bpmn:task>
-    <bpmn:endEvent id="End_Outro" name="Evento/heartbeat: não grava">
+    <bpmn:endEvent id="End_Outro" name="Outro tópico (ex.: cmd): não grava">
       <bpmn:incoming>F08</bpmn:incoming>
     </bpmn:endEvent>
     <bpmn:exclusiveGateway id="Gw_Join" name="">
@@ -76,8 +76,8 @@
     <bpmn:sequenceFlow id="F04" name="não" sourceRef="Gw_Valido" targetRef="Task_Aviso" />
     <bpmn:sequenceFlow id="F05" sourceRef="Task_Aviso" targetRef="End_Invalida" />
     <bpmn:sequenceFlow id="F06" name="telemetry" sourceRef="Gw_Tipo" targetRef="Task_Telemetria" />
-    <bpmn:sequenceFlow id="F07" name="status" sourceRef="Gw_Tipo" targetRef="Task_Status" />
-    <bpmn:sequenceFlow id="F08" name="outro tipo" sourceRef="Gw_Tipo" targetRef="End_Outro" />
+    <bpmn:sequenceFlow id="F07" name="demais" sourceRef="Gw_Tipo" targetRef="Task_Status" />
+    <bpmn:sequenceFlow id="F08" name="outro" sourceRef="Gw_Tipo" targetRef="End_Outro" />
     <bpmn:sequenceFlow id="F09" sourceRef="Task_Telemetria" targetRef="Gw_Join" />
     <bpmn:sequenceFlow id="F10" sourceRef="Task_Status" targetRef="Gw_Join" />
     <bpmn:sequenceFlow id="F11" sourceRef="Gw_Join" targetRef="Task_Cadastro" />

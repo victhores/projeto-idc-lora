@@ -36,14 +36,22 @@ docker compose up -d                 # Mosquitto, Node-RED, PostgreSQL, db-write
 | http://localhost:1880 | editor do Node-RED |
 | http://localhost:1880/dashboard | o dashboard |
 
-Sem hardware, gere dados com o simulador (em outro terminal):
+Sem placas, use o simulador do `lora-ponte` (modem e nós virtuais `1111`, `1222`, `1333`), em dois
+terminais:
 
 ```bash
-cd gateway/simulador
-python3 -m venv .venv && .venv/bin/pip install "paho-mqtt>=2.0"   # só na primeira vez
-set -a; source ../.env; set +a
-.venv/bin/python simular_nos.py --nos 03,04
+cd gateway/lora-ponte
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt   # só na primeira vez
+
+# terminal A: o serviço lora-ponte
+GATEWAY_ID=gw1 MQTT_HOST=localhost MQTT_USER=bridge MQTT_PASSWORD=<senha do bridge> \
+LORA_CANAIS=udp:127.0.0.1:1700 .venv/bin/python -m lora_ponte
+
+# terminal B: o modem falso
+.venv/bin/python -m lora_ponte.simulador --udp 127.0.0.1:1700 --nos 3
 ```
+
+O nó `1111` já vem cadastrado como "Bancada 1"; os outros aparecem com nomes padrão (DI1, AI1…).
 
 > Se você também tiver o Node-RED instalado no computador (`node-red` pelo npm), feche-o antes:
 > os dois usam a porta 1880 e o navegador pode abrir o errado.
@@ -75,7 +83,8 @@ Todas as telas que leem o banco seguem o mesmo padrão:
 | Estado de cada nó | `SELECT * FROM v_estado_no` |
 | Canais de um nó (nome, unidade, valor atual) | `SELECT * FROM v_estado_canal WHERE no_id = $1` |
 | Histórico de um nó | `SELECT ts, nome, valor, unidade FROM v_leitura WHERE no_id = $1 AND ts > now() - interval '1 hour'` |
-| Saídas que podem ser comandadas | `SELECT canal, nome FROM canal WHERE no_id = $1 AND escrita` |
+| Saídas que podem ser comandadas | `SELECT canal, nome FROM canal WHERE no_id = $1 AND escrita` (`do1` → tópico `cmd/do/1`) |
+| Últimos comandos e confirmações | `SELECT ts, cmd_id, resultado, tentativas FROM comando_ack WHERE no_id = $1 ORDER BY ts DESC LIMIT 10` |
 | Diagnóstico | `SELECT * FROM v_diagnostico_no` |
 | Editar cadastro | `UPDATE canal SET nome = $4 ... WHERE gateway_id = $1 AND no_id = $2 AND canal = $3` |
 
@@ -102,9 +111,9 @@ também um `mqtt in` em `idc/+/node/+/telemetry` para atualizar os valores na ho
 | RF11 painel por nó gerado pelo cadastro | exemplo pronto (página Nó) | ajustar visual; ex.: indicadores em vez de tabela |
 | RF12 editar nome, descrição e unidade | exemplo pronto (página Cadastro) | trocar campos de texto por listas de nó e canal |
 | RF13 estado, RSSI e último contato | exemplo pronto (Visão geral) | destacar offline (cor) e, se preciso, MQTT ao vivo |
-| RF14 escrever saídas com confirmação | **a fazer** | `ui-switch` → `mqtt out` em `idc/gw1/node/<id>/cmd` com `{"id", "canal", "valor"}`; confirmar ao receber `cmd/ack`. Depende do Fábio publicar `cmd/ack` |
+| RF14 escrever saídas com confirmação | **a fazer** (o `lora-ponte` já aceita comandos) | `ui-switch` → `mqtt out` em `idc/gw1/node/<id>/cmd/do/1` com `true`/`false`, ou `cmd` com `{"do": [1, null], "id": 17}`; mostrar o `cmd/ack` (`ok` / `falhou`). O db-writer já grava cada confirmação em `comando_ack` |
 | RF16 gráfico de tendência | exemplo pronto (página Nó, 1 h) | escolher período (1 h, 24 h) e canais |
-| RF17 diagnósticos | exemplo pronto (24 h) | incluir comandos sem ACK quando o RF14 existir |
+| RF17 diagnósticos | exemplo pronto (24 h): perdidos, quedas, reinícios, comandos sem ACK | alarme do enlace com o modem (`gateway/enlace` ao vivo, histórico em `status_enlace`) |
 | RNF01 / V07 latência até 2 s | a medir | se o banco não bastar, MQTT ao vivo |
 
 ## Regras combinadas

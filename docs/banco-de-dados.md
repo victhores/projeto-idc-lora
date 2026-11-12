@@ -1,23 +1,24 @@
 # Banco de dados (histórico)
 
-PostgreSQL 16 no Docker do gateway. Guarda o cadastro dos nós e canais, a telemetria e os estados
-online/offline (RF16), e entrega ao FlowFuse Dashboard consultas prontas para cada tela.
-Por que PostgreSQL: [decisão 10](decisoes-tecnicas.md). Aprender a mexer no banco:
-[`guia-banco-de-dados.md`](guia-banco-de-dados.md). Telas: [`guia-dashboard.md`](guia-dashboard.md).
+PostgreSQL 16 no Docker do gateway. Guarda o cadastro dos nós e canais, a telemetria, os estados e os
+diagnósticos que o `lora-ponte` publica no MQTT (RF16), e entrega ao FlowFuse Dashboard consultas
+prontas para cada tela. Por que PostgreSQL: [decisão 10](decisoes-tecnicas.md). Aprender a mexer no
+banco: [`guia-banco-de-dados.md`](guia-banco-de-dados.md). Telas: [`guia-dashboard.md`](guia-dashboard.md).
 
 ```
-lora-bridge / simulador ──MQTT──> Mosquitto ──> db-writer ──INSERT──> PostgreSQL
-                                      │                                   │ SELECT / UPDATE do cadastro
-                                      └────────── ao vivo ──────> Node-RED + FlowFuse Dashboard
+modem LoRa ──> lora-ponte ──MQTT──> Mosquitto ──> db-writer ──INSERT──> PostgreSQL
+                                        │                                   │ SELECT / UPDATE do cadastro
+                                        └────── ao vivo e comandos ──> Node-RED + FlowFuse Dashboard
 ```
 
 | Peça | Onde |
 | --- | --- |
 | Schema: tabelas, gatilho, funções e views | [`gateway/db/01-schema.sql`](../gateway/db/01-schema.sql) |
-| Cadastro de exemplo (nó 03, antigo `tags.json`) | [`gateway/db/02-exemplo.sql`](../gateway/db/02-exemplo.sql) |
+| Cadastro de exemplo (nó `1111`, antigo `tags.json`) | [`gateway/db/02-exemplo.sql`](../gateway/db/02-exemplo.sql) |
 | Usuário `dashboard` e permissões | [`gateway/db/03-usuario-dashboard.sh`](../gateway/db/03-usuario-dashboard.sh) |
 | Gravação MQTT → banco | [`gateway/db-writer/`](../gateway/db-writer/) |
-| Dados de teste sem hardware | [`gateway/simulador/simular_nos.py`](../gateway/simulador/simular_nos.py) |
+| Formato das mensagens (contrato de entrada) | [`topicos-mqtt.md`](topicos-mqtt.md) |
+| Dados de teste sem placas | simulador do `lora-ponte` ([guia do Pi, seção 10](gateway-raspberry-pi.md)) |
 | Telas de exemplo lendo o banco | [`cloud/node-red/flows.json`](../cloud/node-red/flows.json) |
 | Processo de gravação em BPMN (Camunda 8) | [`docs/modelos/gravacao-db-writer.bpmn`](modelos/gravacao-db-writer.bpmn) |
 
@@ -40,9 +41,12 @@ O Node-RED do compose já recebe essas informações pelas variáveis `PGHOST`, 
 erDiagram
     gateway ||--o{ no : possui
     gateway ||--o{ status_gateway : registra
+    gateway ||--o{ status_enlace : registra
     no ||--|{ canal : tem
     no ||--o{ telemetria : envia
     no ||--o{ status_no : registra
+    no ||--o{ diag_no : registra
+    no ||--o{ comando_ack : recebe
 
     gateway {
         text id PK
@@ -71,11 +75,13 @@ erDiagram
         timestamptz ts PK
         text gateway_id PK, FK
         text no_id PK, FK
-        smallint di0_di3
-        smallint do0_do1
-        integer ai0_mv_ai1_mv
+        text motivo
+        smallint di1_di4
+        smallint do1_do2
+        integer ai1_mv_ai2_mv
         smallint rssi
-        integer uptime_s
+        real snr
+        integer perdidos
     }
     status_no {
         timestamptz ts PK
@@ -83,34 +89,62 @@ erDiagram
         text no_id PK, FK
         boolean online
     }
+    diag_no {
+        timestamptz ts PK
+        text gateway_id PK, FK
+        text no_id PK, FK
+        integer recebidos
+        integer perdidos
+        integer duplicados
+    }
+    comando_ack {
+        bigint id PK
+        timestamptz ts
+        text no_id FK
+        integer cmd_id
+        text resultado
+        smallint tentativas
+    }
     status_gateway {
         timestamptz ts PK
         text gateway_id PK, FK
         boolean online
     }
+    status_enlace {
+        timestamptz ts PK
+        text gateway_id PK, FK
+        boolean ok
+        text canal_ativo
+    }
 ```
 
 ### Tabelas
 
-| Tabela | Uma linha por | Quem escreve |
+| Tabela | Uma linha por | Origem (MQTT, publicado pelo `lora-ponte`) |
 | --- | --- | --- |
-| `gateway` | gateway | db-writer, na primeira mensagem |
-| `no` | nó | db-writer, na primeira mensagem do nó (RNF11); nome e descrição pelo dashboard (RF12) |
+| `gateway` | gateway | criado pelo db-writer na primeira mensagem |
+| `no` | nó (`id` = nodeId de 4 dígitos hex, ex.: `1A2B`) | criado pelo db-writer na primeira mensagem do nó (RNF11); nome e descrição pelo dashboard (RF12) |
 | `canal` | canal de um nó (8 por nó) | gatilho `no_cria_canais` ao criar o nó; nome, unidade e escala pelo dashboard (RF11, RF12) |
-| `telemetria` | mensagem de telemetria (~10 s por nó) | db-writer (`idc/<gw>/node/<id>/telemetry`, só `type = "telemetry"`) |
-| `status_no` | mudança de online/offline | db-writer (`idc/<gw>/node/<id>/status`) |
-| `status_gateway` | mudança de estado do gateway | db-writer (`idc/<gw>/gateway/status`, inclui o LWT) |
+| `telemetria` | STATUS do nó (~10 s, ou na hora quando DI/AI mudam) | `idc/<gw>/node/<id>/telemetry` |
+| `status_no` | mudança de online/offline | `idc/<gw>/node/<id>/status` |
+| `diag_no` | contadores do nó a cada 60 s | `idc/<gw>/node/<id>/diag` |
+| `comando_ack` | resultado de um comando de saída | `idc/<gw>/node/<id>/cmd/ack` |
+| `status_gateway` | mudança de estado do serviço `lora-ponte` | `idc/<gw>/gateway/status` (inclui o LWT) |
+| `status_enlace` | mudança da saúde do enlace Pi ↔ modem (`ok = false` = alarme) | `idc/<gw>/gateway/enlace` |
+
+Os canais são numerados a partir de 1, como na tela do nó e no tópico `cmd/do/<n>`: `di1`…`di4`,
+`do1`, `do2`, `ai1`, `ai2`. No JSON, `di[0]` é o `di1`.
 
 ### Views (consultas prontas para as telas)
 
 | View | Uma linha por | Usada para |
 | --- | --- | --- |
-| `v_estado_no` | nó | online, último contato, RSSI e últimas leituras (RF13) |
+| `v_estado_no` | nó | online, último contato, último motivo, RSSI/SNR e últimas leituras (RF13) |
 | `v_estado_canal` | canal | valor atual de cada canal com nome e unidade do cadastro (RF11) |
 | `v_leitura` | canal × leitura | histórico já convertido para a unidade de engenharia (RF16); **sempre filtrar por `no_id` e `ts`** |
-| `v_diagnostico_no` | nó | leituras, RSSI médio, quedas e reinícios nas últimas 24 h (RF17) |
+| `v_diagnostico_no` | nó | leituras, perdidos, RSSI médio, quedas, reinícios e comandos sem ACK nas últimas 24 h (RF17) |
 
-Funções usadas pelas views: `bruto_canal(telemetria, 'ai0')` pega o valor bruto de um canal numa
+Funções usadas pelas views: `bruto_canal(telemetria, 'ai1')` pega o valor bruto de um canal numa
 linha de telemetria; `valor_eng(bruto, canal)` converte mV para a unidade do canal pela escala
 `mv_min..mv_max → eng_min..eng_max`.
 
@@ -118,16 +152,17 @@ linha de telemetria; `valor_eng(bruto, canal)` converte mV para a unidade do can
 
 | Coluna | Tipo | Unidade | Descrição |
 | --- | --- | --- | --- |
-| `ts` | timestamptz | UTC | horário gerado pelo gateway (`ts` do JSON) |
-| `gateway_id`, `no_id` | text | — | quem enviou (`no_id` em hex com 2 dígitos, ex.: `03`) |
-| `seq` | smallint | — | id da mensagem na RadioHead (0–255) |
-| `di0`…`di3` | smallint | 0/1 | entradas digitais |
-| `do0`, `do1` | smallint | 0/1 | saídas digitais |
-| `ai0_mv`, `ai1_mv` | integer | mV | entradas analógicas, **valor bruto** (0–10000) |
+| `ts` | timestamptz | — | horário do Pi no recebimento (`ts` do JSON) |
+| `gateway_id`, `no_id` | text | — | quem enviou (`no_id` = nodeId, ex.: `1A2B`) |
+| `seq` | integer | — | sequência do pacote |
+| `motivo` | text | — | `periodico`, `mudanca_di`, `mudanca_ai`, `resposta_cmd` ou `boot` (reinício do nó) |
+| `di1`…`di4` | smallint | 0/1 | entradas digitais |
+| `do1`, `do2` | smallint | 0/1 | estado **real** das saídas, lido no nó |
+| `ai1_mv`, `ai2_mv` | integer | mV | entradas analógicas no borne, **valor bruto** (0–10000); vazio = sensor sem leitura |
 | `rssi` | smallint | dBm | força do sinal |
-| `snr` | real | dB | vazio até o lora-bridge publicar |
-| `uptime_s` | integer | s | tempo ligado; se diminuir, o nó reiniciou |
-| `recebido_em` | timestamptz | UTC | quando o db-writer gravou |
+| `snr` | real | dB | relação sinal/ruído |
+| `perdidos` | integer | — | pacotes deste nó perdidos desde o anterior |
+| `recebido_em` | timestamptz | — | quando o db-writer gravou |
 
 ### Permissões do usuário `dashboard` (RNF10)
 
@@ -135,35 +170,45 @@ linha de telemetria; `valor_eng(bruto, canal)` converte mV para a unidade do can
 | --- | --- |
 | `SELECT` em todas as tabelas e views | inserir ou apagar qualquer coisa |
 | `UPDATE` de `nome`, `descricao`, `habilitado`, `periodo_s` em `no` | mudar chaves ou o `tipo` de um canal |
-| `UPDATE` de `nome`, `descricao`, `unidade`, escala e `escrita` em `canal` | alterar telemetria ou status |
+| `UPDATE` de `nome`, `descricao`, `unidade`, escala e `escrita` em `canal` | alterar telemetria, status ou diagnóstico |
+
+Comandos de saída **não** passam pelo banco: o dashboard publica no MQTT (`cmd/do/<n>`) e o
+`lora-ponte` responde em `cmd/ack`, que o db-writer grava.
 
 ### Regras
 
 - **Valores brutos.** A escala fica em `canal`. Mudar a escala (RF12) não estraga o histórico: a view reconverte.
-- **Horário em UTC.** O dashboard converte para o horário de Brasília na tela.
-- **Status só quando muda.** O db-writer ignora status repetido (o MQTT reenvia o status retido a cada reconexão).
-- **Sem duplicados.** A chave `(gateway_id, no_id, ts)` descarta a mesma leitura gravada duas vezes.
-- **Nó novo aparece sozinho**, com 8 canais de nome padrão, até alguém renomear pelo dashboard.
+- **Horário com fuso.** `timestamptz` guarda o instante exato; o dashboard mostra no horário de Brasília.
+- **Sem duplicados.** `telemetry` e `diag` são retidos no broker e chegam de novo a cada reconexão; a
+  chave `(gateway_id, no_id, ts)` descarta a repetição.
+- **Estados só quando mudam.** `status_no`, `status_gateway` e `status_enlace` guardam transições, não repetições.
+- **Nó novo aparece sozinho**, com 8 canais de nome padrão (DI1…AI2), até alguém renomear pelo dashboard.
 - **Mudança no schema** (renomear ou apagar coluna, tabela ou view) precisa de aprovação do Bruno,
-  como já vale para o protocolo e os tópicos MQTT.
+  como já vale para o protocolo e os tópicos MQTT. Mudança no formato do MQTT precisa de aprovação do Lucas.
 
 ## Consultas de referência
 
 ```sql
 -- Estado de cada nó (RF13)
-SELECT no_id, nome, online, ultimo_contato, rssi FROM v_estado_no ORDER BY no_id;
+SELECT no_id, nome, online, ultimo_contato, ultimo_motivo, rssi FROM v_estado_no ORDER BY no_id;
 
 -- Canais de um nó com nome e unidade (RF11)
-SELECT canal, nome, valor, unidade FROM v_estado_canal WHERE no_id = '03' ORDER BY canal;
+SELECT canal, nome, valor, unidade FROM v_estado_canal WHERE no_id = '1111' ORDER BY canal;
 
 -- Tendência das analógicas na última hora, já em unidade de engenharia (RF16)
 SELECT ts, nome, valor, unidade
 FROM v_leitura
-WHERE no_id = '03' AND tipo = 'ai' AND ts > now() - interval '1 hour'
+WHERE no_id = '1111' AND tipo = 'ai' AND ts > now() - interval '1 hour'
 ORDER BY ts;
 
 -- Diagnóstico das últimas 24 h (RF17)
 SELECT * FROM v_diagnostico_no ORDER BY no_id;
+
+-- Comandos e confirmações (RF14)
+SELECT ts, no_id, cmd_id, resultado, tentativas FROM comando_ack ORDER BY ts DESC LIMIT 20;
+
+-- Alarmes do enlace com o modem
+SELECT ts, ok, canal_ativo FROM status_enlace ORDER BY ts DESC LIMIT 20;
 
 -- Lacunas maiores que 30 s (V11)
 SELECT no_id, ts, intervalo
@@ -173,17 +218,20 @@ WHERE intervalo > interval '30 seconds';
 
 -- Renomear um canal (o que a tela de cadastro faz, RF12)
 UPDATE canal SET nome = 'Bomba', unidade = NULL
-WHERE gateway_id = 'gw1' AND no_id = '03' AND canal = 'di2';
+WHERE gateway_id = 'gw1' AND no_id = '1111' AND canal = 'di3';
 ```
 
 ## Operação
 
 ```bash
 cd gateway
-docker compose up -d                                   # sobe tudo (Mosquitto, Node-RED, PostgreSQL, db-writer)
+docker compose up -d                                   # Mosquitto, Node-RED, PostgreSQL, db-writer
 docker compose logs -f db-writer                       # ver a gravação
 docker compose exec postgres psql -U idc -d historico  # abrir o SQL (\dt tabelas, \dv views, \q sai)
 ```
+
+Sem placas, os dados vêm do simulador do `lora-ponte` (passo a passo em
+[`guia-banco-de-dados.md`](guia-banco-de-dados.md), seção 1).
 
 Os arquivos de `gateway/db/` só rodam com o volume vazio. Para recriar o banco do zero
 (apaga todos os dados):
@@ -201,7 +249,7 @@ e **copiadas para o `01-schema.sql`**, para quem subir do zero ter o mesmo banco
 
 | Item | Situação |
 | --- | --- |
-| Tabela de comandos (`cmd` e `cmd/ack`, RF14) | Depende do lora-bridge publicar `cmd/ack` (RF10) |
+| Teste V11 com placas reais (1 h) | Testado com o simulador do `lora-ponte`; falta bancada |
 | Retenção (apagar dados antigos) | Desnecessária no volume atual (~1 milhão de linhas/mês); TimescaleDB se precisar |
 | `cloud/node-red/tags.json` | Substituído pelas tabelas `no` e `canal`; o Bruno decide se remove |
-| Teste V11 com hardware real (1 h) | Depende do gateway no Pi |
+| Erro de ADC e motivo do reset do nó | Dependem do firmware publicar (pendência do Victor em `decisoes-tecnicas.md`) |
