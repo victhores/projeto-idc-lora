@@ -7,13 +7,13 @@ Rádio (`lib/protocolo/radio.h`, API `Radio` da Heltec): 916,8 MHz, SF7, 125 kHz
 preâmbulo 8, 14 dBm, CRC do rádio ligado, tamanho variável. 916,8 MHz em vez de 915,0 porque
 um canal de 125 kHz centrado em 915,0 sai um pouco da faixa liberada.
 
-## Cabeçalho (6 bytes, little-endian)
+## Cabeçalho (7 bytes, little-endian)
 
 | Campo | Tipo | Descrição |
 | --- | --- | --- |
 | `netId` | u8 | `NET_ID` (0x42). Pacote de outra rede é descartado |
 | `versao` | u8 | `PROTO_VERSAO` (2) |
-| `tipo` | u8 | 1 = STATUS, 2 = COMANDO, 3 = ACK |
+| `tipo` | u8 | 1 = STATUS, 2 = COMANDO, 3 = ACK, 4 = OTA, 5 = INFO |
 | `nodeId` | u16 | Origem no STATUS, destino no COMANDO e no ACK. 16 bits baixos do MAC (`ESP.getEfuseMac() >> 32`) |
 | `seq` | u16 | Contador do remetente. No ACK, é o `seq` do STATUS confirmado |
 
@@ -27,6 +27,11 @@ sobre todos os bytes anteriores.
 | STATUS | nó → gw | 16 | motivo (1) · DI bits (1) · DO bits reais (1) · AI mV u16 × 2 · CRC |
 | COMANDO | gw → nó | 11 | máscara (1) · valor (1) · CRC |
 | ACK | gw → nó | 9 | só o cabeçalho + CRC |
+| OTA | gw → nó | 14 | ação (1) · versão (3) · flags (1) · CRC |
+| INFO | nó → gw | 15 | evento (1) · versão rodando (3) · erro i16 · CRC |
+
+OTA e INFO são da atualização remota do firmware: detalhes em [`ota-firmware.md`](ota-firmware.md).
+O INFO tem `seq` próprio e não entra na contagem de perdidos dos STATUS.
 
 - **Motivo do STATUS:** 0 = periódico, 1 = mudança de DI, 2 = mudança de AI, 3 = resposta a comando, 4 = boot.
 - **DI:** bit 0 = DI1. 1 = entrada ligada (24 V no borne).
@@ -42,6 +47,7 @@ sobre todos os bytes anteriores.
 | Alguma AI variou ≥ 200 mV (2 % do fundo de escala) | mudança de AI | Não |
 | 10 s ±1 s sem transmitir | periódico | Não |
 | Recebeu COMANDO | resposta a comando | O próprio STATUS confirma o comando |
+| Logo depois do BOOT e a cada 1 min | INFO (versão do firmware) | Não |
 
 Nunca transmite com menos de 300 ms de intervalo.
 

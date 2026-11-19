@@ -5,6 +5,8 @@
 - Descarta duplicados, conta pacotes perdidos e detecta nó offline (~33 s).
 - Fila de comandos de DO: no máximo 1 pendente por nó, 3 tentativas, confirmação pelo
   ``dout`` de qualquer STATUS do nó.
+- Atualização remota (OTA): pede a versão ao nó, acompanha os INFO que ele manda e confirma
+  a versão nova quando ela dá sinal de vida (docs/ota-firmware.md).
 
 Esta classe não sabe nada de serial nem de MQTT: recebe duas funções, ``publicar`` e
 ``transmitir``. Isso deixa os testes simples (tests/test_rede.py).
@@ -26,6 +28,10 @@ log = logging.getLogger(__name__)
 CMD_TENTATIVAS = 3
 CMD_TIMEOUT_S = 1.5        # + até 0,5 s aleatório entre tentativas
 DIAG_PERIODO_S = 60.0
+
+OTA_TENTATIVAS = 3
+OTA_RESPOSTA_S = 3.0       # espera pelo INFO de resposta antes de repetir o pedido
+OTA_INSTALAR_S = 240.0     # do "ota_iniciando" até o 1º boot da versão nova (download + boot)
 
 Publicar = Callable[[str, dict, bool], None]   # (subtópico, payload, retido)
 Transmitir = Callable[[bytes], None]
@@ -64,6 +70,17 @@ class CmdPendente:
     espera: float = 0.0
 
 
+@dataclass
+class OtaPendente:
+    node: int
+    versao: str
+    flags: int
+    id: object = None
+    fase: str = "pedido"        # "pedido": esperando o nó responder; "baixando": nó no Wi-Fi
+    tentativas: int = 0
+    enviado: float = 0.0
+
+
 class Rede:
     def __init__(self, publicar: Publicar, transmitir: Transmitir,
                  relogio: Callable[[], float] = time.monotonic,
@@ -76,6 +93,7 @@ class Rede:
         self.offline_s = offline_s
         self.nos: Dict[int, InfoNo] = {}
         self.cmds: Dict[int, CmdPendente] = {}
+        self.otas: Dict[int, OtaPendente] = {}
         self._seq_cmd = 0
         self._ultimo_diag = relogio()
         self.descartados = 0
@@ -84,6 +102,9 @@ class Rede:
     # ------------------------------------------------------------------ recepção
     def quadro_recebido(self, dados: bytes, rssi: int, snr: int) -> None:
         tipo = p.tipo_de(dados)
+        if tipo == p.MSG_INFO:
+            self._info_recebido(dados, rssi, snr)
+            return
         if tipo != p.MSG_STATUS:
             # COMANDO/ACK de outro gateway na mesma rede, ou tipo novo que esta versão não
             # conhece. Não é erro: só não é para nós.
@@ -211,6 +232,88 @@ class Rede:
                 "id": cmd_id, "resultado": resultado, "tentativas": c.tentativas,
                 "ts": agora_iso()}, False)
 
+    # ------------------------------------------------------------------ OTA
+    def ota(self, node: int, versao: str, forcar: bool = False, ota_id: object = None) -> None:
+        """Pede ao nó para baixar e instalar ``versao`` ("1.2.3") do servidor de firmware."""
+        try:
+            versao = p.versao_texto(p.versao_bytes(versao))    # normaliza ("01.2.3" -> "1.2.3")
+        except ValueError as e:
+            self._pub_ota(node, {"id": ota_id, "versao": versao, "resultado": "invalido",
+                                 "erro_texto": str(e)})
+            return
+        atual = self.otas.get(node)
+        if atual and atual.fase == "baixando":
+            self._pub_ota(node, {"id": ota_id, "versao": versao, "resultado": "ocupado",
+                                 "erro_texto": f"o nó já está instalando {atual.versao}"})
+            return
+        if node not in self.nos:
+            log.warning("OTA para node %s, que ainda não foi ouvido", id_topico(node))
+        o = self.otas[node] = OtaPendente(node, versao, p.OTA_FLAG_FORCAR if forcar else 0,
+                                          ota_id)
+        self._enviar_ota(o)
+
+    def _enviar_ota(self, o: OtaPendente) -> None:
+        self._transmitir(p.montar_ota(o.node, self._seq_cmd, p.OTA_ATUALIZAR, o.versao, o.flags))
+        self._seq_cmd = (self._seq_cmd + 1) & 0xFFFF
+        o.tentativas += 1
+        o.enviado = self._relogio()
+        log.info("OTA -> node %s versão %s (tentativa %d/%d)", id_topico(o.node), o.versao,
+                 o.tentativas, OTA_TENTATIVAS)
+        self._pub_ota(o.node, {"id": o.id, "versao": o.versao, "resultado": "pedido",
+                               "tentativas": o.tentativas})
+
+    def _pub_ota(self, node: int, estado: dict) -> None:
+        estado["ts"] = agora_iso()
+        # Retido: o painel mostra o último estado da OTA de cada nó mesmo se abrir depois.
+        self._publicar(f"node/{id_topico(node)}/ota/estado", estado, True)
+
+    def _fim_ota(self, node: int, resultado: str, info: p.Info) -> None:
+        o = self.otas.pop(node, None)
+        estado = {"id": o.id if o else None, "versao": o.versao if o else None,
+                  "resultado": resultado, "fw": info.fw}
+        if info.evento == p.OTA_FALHOU:
+            estado["erro"] = info.erro
+            estado["erro_texto"] = p.ERROS_OTA.get(info.erro, "erro da HTTPUpdate")
+        log.info("OTA node %s: %s (rodando %s)", id_topico(node), resultado, info.fw)
+        self._pub_ota(node, estado)
+
+    def _info_recebido(self, dados: bytes, rssi: int, snr: int) -> None:
+        try:
+            info = p.decodificar_info(dados)
+        except p.PacoteInvalido as e:
+            self.descartados += 1
+            log.warning("INFO descartado: %s (%s)", e, dados.hex())
+            return
+        node = info.node
+        payload = {"node": id_topico(node), "fw": info.fw, "evento": info.nome_evento,
+                   "rssi": rssi, "snr": snr, "ts": agora_iso()}
+        if info.erro:
+            payload["erro"] = info.erro
+        self._publicar(f"node/{id_topico(node)}/info", payload, True)
+
+        o = self.otas.get(node)
+        if info.evento == p.OTA_NOVO_BOOT:
+            # A versão nova falou pelo LoRa e chegou aqui: o caminho todo funciona. Confirma
+            # (sempre, mesmo sem pedido nosso: pode ter sido antes de o serviço reiniciar).
+            # Se esta confirmação se perder, o nó repete o NOVO_BOOT e confirmamos de novo.
+            self._transmitir(p.montar_ota(node, self._seq_cmd, p.OTA_CONFIRMAR, info.fw))
+            self._seq_cmd = (self._seq_cmd + 1) & 0xFFFF
+            if o or info.seq == 0:            # seq 0 = 1º NOVO_BOOT deste boot
+                self._fim_ota(node, "ok" if not o or info.fw == o.versao else "versao_diferente",
+                              info)
+        elif info.evento == p.OTA_INICIANDO:
+            if o:
+                o.fase = "baixando"
+                o.enviado = self._relogio()
+                self._pub_ota(node, {"id": o.id, "versao": o.versao, "resultado": "baixando",
+                                     "fw": info.fw})
+        elif info.evento == p.OTA_IGNORADO:
+            self._fim_ota(node, "ignorado", info)
+        elif info.evento == p.OTA_FALHOU:
+            self._fim_ota(node, "falhou", info)
+        elif info.evento == p.OTA_ROLLBACK:
+            self._fim_ota(node, "rollback", info)
+
     # ------------------------------------------------------------------ tempo
     def tick(self) -> None:
         """Chamar várias vezes por segundo."""
@@ -222,6 +325,22 @@ class Rede:
                 self._fim_comando(c, "falhou")
             else:
                 self._enviar_comando(c)
+
+        for o in list(self.otas.values()):
+            if o.fase == "pedido" and agora - o.enviado >= OTA_RESPOSTA_S:
+                if o.tentativas >= OTA_TENTATIVAS:
+                    del self.otas[o.node]
+                    log.warning("OTA node %s: sem resposta", id_topico(o.node))
+                    self._pub_ota(o.node, {"id": o.id, "versao": o.versao,
+                                           "resultado": "sem_resposta",
+                                           "tentativas": o.tentativas})
+                else:
+                    self._enviar_ota(o)
+            elif o.fase == "baixando" and agora - o.enviado >= OTA_INSTALAR_S:
+                del self.otas[o.node]
+                log.warning("OTA node %s: a versão nova não deu sinal", id_topico(o.node))
+                self._pub_ota(o.node, {"id": o.id, "versao": o.versao,
+                                       "resultado": "tempo_esgotado"})
 
         for n in self.nos.values():
             if n.online and agora - n.visto > self.offline_s:

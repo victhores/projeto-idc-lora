@@ -98,3 +98,17 @@ bool radioEnviar(const void *dados, uint8_t tamanho) {
 void radioAoTerminarTx(CallbackTx aoTerminar) {
   callbackTx = aoTerminar;
 }
+
+void radioPausar() {
+  // Durante a OTA o loop() fica parado no download e ninguém chamaria Radio.IrqProcess().
+  // Dormindo, o rádio não acumula pacotes nem gasta energia escutando à toa.
+  transmitindo = false;
+  Radio.Sleep();
+}
+
+void radioRetomar() {
+  // Qualquer comando ao SX1262 depois do Sleep() acorda o chip (a lib da Heltec faz o
+  // wake-up em SX126xCheckDeviceReady). Standby primeiro, depois volta a escutar.
+  Radio.Standby();
+  escutar();
+}

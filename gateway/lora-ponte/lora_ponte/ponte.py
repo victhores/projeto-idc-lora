@@ -222,6 +222,10 @@ class Ponte:
                     pass
             return
 
+        if partes[2:] == ["ota"]:
+            self._pedido_ota(node, payload, retido)
+            return
+
         if partes[2] != "cmd" or partes[3:4] == ["ack"]:
             return
         try:
@@ -238,6 +242,22 @@ class Ponte:
                             "ts": agora_iso()}, False)
             return
         self.rede.comando(node, mascara, valor, cmd_id)
+
+    def _pedido_ota(self, node: int, payload: bytes, retido: bool) -> None:
+        if retido:
+            # Um pedido retido seria repetido a cada vez que o serviço reconecta ao broker.
+            log.warning("pedido de OTA retido para node %04X ignorado (publique sem retain)",
+                        node)
+            return
+        try:
+            versao, forcar, ota_id = _pedido_ota_json(payload)
+        except ValueError as e:
+            log.warning("pedido de OTA inválido para node %04X: %s", node, e)
+            self._publicar(f"node/{node:04X}/ota/estado",
+                           {"id": None, "resultado": "invalido", "erro_texto": str(e),
+                            "ts": agora_iso()}, True)
+            return
+        self.rede.ota(node, versao, forcar, ota_id)
 
     # ------------------------------------------------------------------ tempo
     def _tarefas_periodicas(self) -> None:
@@ -365,3 +385,17 @@ def _cmd_uma_saida(numero: int, payload: bytes):
         raise ValueError("valor ausente")
     bit = 1 << (numero - 1)
     return bit, bit if b else 0, cmd_id
+
+
+def _pedido_ota_json(payload: bytes):
+    """{"versao": "1.0.1", "forcar": false, "id": 3}  ou só  1.0.1  ->  (versao, forcar, id)."""
+    texto = payload.decode("utf-8", "replace").strip()
+    try:
+        doc = json.loads(texto)
+    except ValueError:
+        doc = texto                           # mosquitto_pub -m 1.0.1
+    if isinstance(doc, str):
+        return doc, False, None
+    if not isinstance(doc, dict) or not isinstance(doc.get("versao"), str):
+        raise ValueError('esperado {"versao": "x.y.z"}')
+    return doc["versao"], bool(doc.get("forcar", False)), doc.get("id")

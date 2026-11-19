@@ -29,3 +29,5 @@ void radioProcessar();                          // chamar SEMPRE no loop()
 bool radioOcupado();                            // true enquanto uma transmissão está em andamento
 bool radioEnviar(const void *dados, uint8_t tamanho);  // false se o rádio estiver ocupado
 void radioAoTerminarTx(CallbackTx aoTerminar);  // registra o aviso de fim de TX (opcional)
+void radioPausar();                             // põe o SX1262 para dormir (ex.: durante a OTA)
+void radioRetomar();                            // acorda e volta a escutar

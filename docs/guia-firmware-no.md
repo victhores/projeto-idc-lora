@@ -514,6 +514,10 @@ sozinho em 8 s e voltar a aparecer no MQTT (V09/V10).
 
 ## 14. Etapa 9 — `node_ota`: atualização por Wi-Fi disparada por LoRa (bônus)
 
+> **Implementado.** A versão que está no código (`lib/ota_update`, pacotes `MSG_OTA`/`MSG_INFO`,
+> servidor no `lora-ponte`, confirmação e rollback) está em [`ota-firmware.md`](ota-firmware.md).
+> O texto abaixo é o plano original e ficou só como referência.
+
 **Branch:** `feat/node-ota`. **Bibliotecas:** `WiFi` e `HTTPUpdate` (core do ESP32).
 
 Fluxo combinado com o gateway:

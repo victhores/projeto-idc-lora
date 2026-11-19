@@ -53,6 +53,8 @@ Dashboard em `http://<pi>:1880/dashboard` (editor em `:1880`). Ver o tráfego:
 (`python -m lora_ponte.simulador`) faz o papel do modem e dos nós.
 
 Banco: [`docs/banco-de-dados.md`](docs/banco-de-dados.md). Telas: [`docs/guia-dashboard.md`](docs/guia-dashboard.md).
+Atualização remota do firmware dos nós (OTA, disparada por LoRa e baixada por Wi-Fi):
+[`docs/ota-firmware.md`](docs/ota-firmware.md).
 
 ## Como contribuir
 

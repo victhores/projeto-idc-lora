@@ -27,6 +27,12 @@ cp -r "$AQUI/lora_ponte" "$AQUI/requirements.txt" "$DESTINO/"
 "$DESTINO/venv/bin/pip" install --quiet --upgrade pip
 "$DESTINO/venv/bin/pip" install --quiet -r "$DESTINO/requirements.txt"
 
+echo "== pasta dos firmwares do nó (OTA): /var/lib/lora-ponte/firmware"
+# Grupo lora-ponte com escrita: quem estiver no grupo copia o .bin sem sudo
+# (sudo usermod -aG lora-ponte $USER e entre de novo na sessão).
+install -d -m 2775 -o lora-ponte -g lora-ponte /var/lib/lora-ponte /var/lib/lora-ponte/firmware
+[[ -n "${SUDO_USER:-}" ]] && usermod -aG lora-ponte "$SUDO_USER"
+
 if [[ ! -f /etc/lora-ponte.env ]]; then
   echo "== configuração inicial em /etc/lora-ponte.env (edite a senha do MQTT!)"
   install -m 640 -g lora-ponte "$AQUI/lora-ponte.env.example" /etc/lora-ponte.env

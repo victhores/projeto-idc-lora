@@ -2,7 +2,9 @@
 
 Ele fala exatamente o enlace do modem real ($BOOT, $HB, $RX, $TXOK...) e cada nó virtual
 segue as regras do firmware do nó: BOOT, heartbeat de 10 s ±1 s, mudança de DI repetida
-até o ACK (1, 2, 4, 8, 10 s), resposta a comando de DO.
+até o ACK (1, 2, 4, 8, 10 s), resposta a comando de DO e atualização remota (OTA): responde
+"iniciando", some por ~8 s como se estivesse baixando e volta com a versão nova, repetindo o
+NOVO_BOOT até o gateway confirmar.
 
 Por uma serial virtual (Linux / Raspberry Pi):
 
@@ -48,19 +50,52 @@ class NoVirtual:
         self.proxima_di = agora + rnd.expovariate(1 / periodo_di_s)
         self.boot_pendente = True
         self.resposta_pendente = False
+        self.fw = "1.0.0"
+        self.seq_info = 0
+        self.info_pendente: Optional[int] = None
+        self.ota_alvo: Optional[str] = None
+        self.ota_volta = 0.0              # quando "termina o download e reinicia"
+        self.aguardando_confirmacao = False
+        self.proximo_novo_boot = 0.0
 
     def _status(self, motivo: int) -> None:
         st = p.Status(self.id, self.seq, motivo, self.di, self.dout, list(self.ai))
         self._enviar(p.montar_status(st))
         self.seq = (self.seq + 1) & 0xFFFF
 
+    def _info(self, evento: int, erro: int = 0) -> None:
+        self._enviar(p.montar_info(p.Info(self.id, self.seq_info, evento, self.fw, erro)))
+        self.seq_info = (self.seq_info + 1) & 0xFFFF
+
     def passo(self, agora: float) -> None:
+        if self.info_pendente is not None:
+            evento, self.info_pendente = self.info_pendente, None
+            self._info(evento)
+            if evento == p.OTA_INICIANDO:
+                self.ota_volta = agora + 8.0
+            return
+        if self.ota_alvo is not None:                      # "baixando": não fala nada
+            if agora < self.ota_volta:
+                return
+            self.fw, self.ota_alvo = self.ota_alvo, None   # reiniciou na versão nova
+            self.seq = self.seq_info = 0
+            self.esperando_ack = False
+            self.aguardando_confirmacao = True
+            self.proximo_novo_boot = agora
+            self._status(p.MOT_BOOT)
+            self._prox_hb(agora)
+            return
         if self.boot_pendente:
             if agora < self.proximo_hb:
                 return
             self.boot_pendente = False
             self._status(p.MOT_BOOT)
+            self.info_pendente = p.INFO_BOOT
             self._prox_hb(agora)
+            return
+        if self.aguardando_confirmacao and agora >= self.proximo_novo_boot:
+            self._info(p.OTA_NOVO_BOOT)
+            self.proximo_novo_boot = agora + 3.0
             return
         if self.resposta_pendente:
             self.resposta_pendente = False
@@ -103,6 +138,19 @@ class NoVirtual:
                         (seq - self.seq_ack_primeiro) & 0xFFFF <= \
                         (ultimo - self.seq_ack_primeiro) & 0xFFFF:
                     self.esperando_ack = False
+            elif tipo == p.MSG_OTA:
+                node, _, acao, versao, flags = p.decodificar_ota(dados)
+                if node != self.id:
+                    return
+                if acao == p.OTA_CONFIRMAR and versao == self.fw:
+                    self.aguardando_confirmacao = False
+                elif acao == p.OTA_ATUALIZAR and self.ota_alvo is None:
+                    if versao == self.fw and not flags & p.OTA_FLAG_FORCAR:
+                        self.info_pendente = p.OTA_IGNORADO
+                    else:
+                        self.ota_alvo = versao
+                        self.ota_volta = float("inf")      # conta a partir do "iniciando"
+                        self.info_pendente = p.OTA_INICIANDO
             elif tipo == p.MSG_COMANDO:
                 node, _, mascara, valor = p.decodificar_comando(dados)
                 if node == self.id:

@@ -30,7 +30,11 @@
 #define ACK_ESPERA_MS       1000UL
 #define ACK_ESPERA_MAX_MS   HEARTBEAT_MS
 
-enum TipoMsg : uint8_t { MSG_STATUS = 1, MSG_COMANDO = 2, MSG_ACK = 3 };
+// MSG_OTA e MSG_INFO entraram com a atualização remota (docs/ota-firmware.md). São tipos
+// NOVOS com tamanhos próprios, então o PROTO_VERSAO continua 2: quem não os conhece
+// (simulador antigo, gateway legado) só descarta.
+enum TipoMsg : uint8_t { MSG_STATUS = 1, MSG_COMANDO = 2, MSG_ACK = 3,
+                         MSG_OTA = 4, MSG_INFO = 5 };
 enum Motivo  : uint8_t { MOT_PERIODICO = 0, MOT_MUDANCA_DI = 1,
                          MOT_MUDANCA_AI = 2, MOT_RESPOSTA_CMD = 3, MOT_BOOT = 4 };
 
@@ -66,6 +70,58 @@ struct __attribute__((packed)) PacoteAck {
   uint16_t crc;
 };
 static_assert(sizeof(PacoteAck) == 9, "PacoteAck mudou");
+
+// ---------- Atualização remota (OTA) ----------
+// O pacote LoRa só DISPARA a atualização. O .bin vem por Wi-Fi, de um servidor HTTP no Pi.
+
+// Gateway -> nó
+enum AcaoOta : uint8_t {
+  OTA_ATUALIZAR = 1,   // baixe e instale a versão 'versao'
+  OTA_CONFIRMAR = 2,   // "ouvi o seu firmware novo": o nó marca a versão como boa
+};
+#define OTA_FLAG_FORCAR 0x01   // reinstala mesmo se 'versao' já for a atual
+
+struct __attribute__((packed)) PacoteOta {
+  Cabecalho cab;          // nodeId = destino
+  uint8_t  acao;          // AcaoOta
+  uint8_t  versao[3];     // maior.menor.correção (em OTA_CONFIRMAR, a versão confirmada)
+  uint8_t  flags;
+  uint16_t crc;
+};
+static_assert(sizeof(PacoteOta) == 14, "PacoteOta mudou");
+
+// Nó -> gateway: versão do firmware e eventos da atualização.
+enum EventoInfo : uint8_t {
+  INFO_PERIODICO = 0,  // só informa a versão (a cada INFO_PERIODO_MS)
+  INFO_BOOT      = 1,  // ligou normalmente
+  OTA_INICIANDO  = 2,  // recebeu OTA_ATUALIZAR e vai para o Wi-Fi baixar
+  OTA_IGNORADO   = 3,  // já está na versão pedida (e não veio OTA_FLAG_FORCAR)
+  OTA_FALHOU     = 4,  // não instalou; continua na versão atual. 'erro' diz por quê
+  OTA_NOVO_BOOT  = 5,  // 1º boot da versão nova: espera OTA_CONFIRMAR do gateway
+  OTA_ROLLBACK   = 6,  // a versão nova não se confirmou e o ESP32 voltou para esta
+};
+
+// Valores de 'erro' em OTA_FALHOU. Fora estes, vale o código da HTTPUpdate do ESP32:
+// negativo (-1..-11 conexão, -100..-108 imagem/flash) ou o status HTTP (ex.: 404).
+enum ErroOta : int16_t {
+  OTA_ERR_NENHUM       = 0,
+  OTA_ERR_SEM_CONFIG   = 1,  // firmware compilado sem include/wifi_segredos.h
+  OTA_ERR_WIFI         = 2,  // não conectou no Wi-Fi a tempo
+  OTA_ERR_OCUPADO      = 3,  // a versão atual ainda não foi confirmada
+  OTA_ERR_SEM_ESPACO   = 4,  // sem partição OTA (tabela de partições errada)
+};
+
+struct __attribute__((packed)) PacoteInfo {
+  Cabecalho cab;          // seq próprio do INFO (não usa o seq do STATUS)
+  uint8_t  evento;        // EventoInfo
+  uint8_t  fw[3];         // versão que está rodando AGORA
+  int16_t  erro;          // ErroOta em OTA_FALHOU, 0 nos outros
+  uint16_t crc;
+};
+static_assert(sizeof(PacoteInfo) == 15, "PacoteInfo mudou");
+
+#define INFO_PERIODO_MS            60000UL   // INFO_PERIODICO a cada 1 min
+#define OTA_PRAZO_CONFIRMAR_MS    180000UL   // sem OTA_CONFIRMAR em 3 min: volta à versão anterior
 
 // Motivos de STATUS que o nó repete até receber o ACK.
 inline bool motivoPedeAck(uint8_t motivo) { return motivo == MOT_MUDANCA_DI; }

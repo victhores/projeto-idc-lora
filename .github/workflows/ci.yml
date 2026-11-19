@@ -21,6 +21,10 @@ jobs:
       - run: pip install platformio
       - name: Compilar no, modem do gateway (com e sem Wi-Fi) e gateway legado
         run: pio run -d firmware/no-gateway -e node -e gateway -e gateway_wifi -e gateway_legado
+      - name: Compilar o no com a OTA configurada (wifi_segredos.h de exemplo) e o teste de rollback
+        run: |
+          cp firmware/no-gateway/include/wifi_segredos_exemplo.h firmware/no-gateway/include/wifi_segredos.h
+          pio run -d firmware/no-gateway -e node -e node_teste_rollback
 
   lora-ponte:
     # Servico do Raspberry Pi: testes de logica, enlace com o simulador e contrato C x Python

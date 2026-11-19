@@ -11,6 +11,7 @@ from . import __version__
 from .canais import criar_canal
 from .config import Config, ler_arquivo_env
 from .mqtt import ClienteMqtt
+from .ota_servidor import iniciar_em_thread
 from .ponte import Ponte
 
 
@@ -32,6 +33,9 @@ def main() -> None:
     mqtt = ClienteMqtt(cfg.mqtt_host, cfg.mqtt_porta, cfg.mqtt_usuario, cfg.mqtt_senha,
                        cfg.prefixo, ponte.fila)
     ponte.ligar_mqtt(mqtt.publicar)
+
+    if cfg.ota_porta:
+        iniciar_em_thread(cfg.ota_pasta, cfg.ota_porta)   # firmwares do nó (OTA)
 
     parar = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: parar.set())   # systemctl stop

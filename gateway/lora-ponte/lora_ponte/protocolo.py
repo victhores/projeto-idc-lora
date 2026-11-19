@@ -23,6 +23,8 @@ AI_ERRO = 0xFFFF
 MSG_STATUS = 1
 MSG_COMANDO = 2
 MSG_ACK = 3
+MSG_OTA = 4      # gateway -> nó: atualizar firmware / confirmar versão nova
+MSG_INFO = 5     # nó -> gateway: versão do firmware e eventos da OTA
 
 MOTIVOS = {
     0: "periodico",
@@ -45,10 +47,59 @@ _CAB = struct.Struct("<BBBHH")                      # netId, versao, tipo, nodeI
 _STATUS = struct.Struct("<BBBHHBBB" + "H" * N_AI + "H")
 _COMANDO = struct.Struct("<BBBHHBBH")
 _ACK = struct.Struct("<BBBHHH")
+_OTA = struct.Struct("<BBBHHB3sBH")                 # cab, acao, versao[3], flags, crc
+_INFO = struct.Struct("<BBBHHB3shH")                # cab, evento, fw[3], erro, crc
 
 TAM_STATUS = _STATUS.size    # 16
 TAM_COMANDO = _COMANDO.size  # 11
 TAM_ACK = _ACK.size          # 9
+TAM_OTA = _OTA.size          # 14
+TAM_INFO = _INFO.size        # 15
+
+# ---------- Atualização remota (docs/ota-firmware.md) ----------
+OTA_ATUALIZAR = 1
+OTA_CONFIRMAR = 2
+OTA_FLAG_FORCAR = 0x01
+
+INFO_PERIODICO = 0
+INFO_BOOT = 1
+OTA_INICIANDO = 2
+OTA_IGNORADO = 3
+OTA_FALHOU = 4
+OTA_NOVO_BOOT = 5
+OTA_ROLLBACK = 6
+EVENTOS_INFO = {
+    INFO_PERIODICO: "periodico",
+    INFO_BOOT: "boot",
+    OTA_INICIANDO: "ota_iniciando",
+    OTA_IGNORADO: "ota_ignorado",
+    OTA_FALHOU: "ota_falhou",
+    OTA_NOVO_BOOT: "ota_novo_boot",
+    OTA_ROLLBACK: "ota_rollback",
+}
+
+# Códigos próprios de erro em OTA_FALHOU. Os outros vêm da HTTPUpdate do ESP32.
+ERROS_OTA = {
+    1: "firmware sem include/wifi_segredos.h (OTA desligada)",
+    2: "nó não conectou no Wi-Fi",
+    3: "a versão atual do nó ainda não foi confirmada",
+    4: "nó sem partição OTA (tabela de partições)",
+    304: "servidor respondeu 'não modificado'",
+    404: "arquivo não encontrado no servidor",
+    -1: "não conectou no servidor HTTP",
+    -11: "servidor parou de responder (timeout)",
+    -100: "firmware maior que a partição",
+    -101: "servidor não informou o tamanho",
+    -102: "arquivo não encontrado no servidor",
+    -103: "acesso negado pelo servidor",
+    -104: "código HTTP inesperado",
+    -105: "MD5 do arquivo não confere",
+    -106: "arquivo não é um firmware de ESP32",
+    -107: "firmware para outro tamanho de flash",
+    -108: "sem partição OTA livre",
+}
+
+OTA_PRAZO_CONFIRMAR_S = 180     # mesmo OTA_PRAZO_CONFIRMAR_MS do protocolo.h
 
 
 @dataclass
@@ -122,6 +173,74 @@ def decodificar_comando(dados: bytes):
         raise PacoteInvalido("comando")
     _, _, _, node, seq, mascara, valor, _ = _COMANDO.unpack(dados)
     return node, seq, mascara, valor
+
+
+@dataclass
+class Info:
+    node: int
+    seq: int
+    evento: int
+    fw: str        # "1.2.3"
+    erro: int
+
+    @property
+    def nome_evento(self) -> str:
+        return EVENTOS_INFO.get(self.evento, "desconhecido")
+
+
+def versao_bytes(versao: str) -> bytes:
+    """ "1.2.3" -> b'\\x01\\x02\\x03'. ValueError se não for maior.menor.correção (0..255)."""
+    partes = str(versao).strip().split(".")
+    if len(partes) != 3:
+        raise ValueError(f"versão {versao!r} não está no formato maior.menor.correção")
+    try:
+        numeros = [int(x) for x in partes]
+    except ValueError:
+        raise ValueError(f"versão {versao!r} não está no formato maior.menor.correção")
+    if any(n < 0 or n > 255 for n in numeros):
+        raise ValueError(f"versão {versao!r}: cada número vai de 0 a 255")
+    return bytes(numeros)
+
+
+def versao_texto(b: bytes) -> str:
+    return ".".join(str(x) for x in b)
+
+
+def montar_ota(node: int, seq: int, acao: int, versao: str, flags: int = 0) -> bytes:
+    corpo = _OTA.pack(NET_ID, PROTO_VERSAO, MSG_OTA, node, seq & 0xFFFF, acao,
+                      versao_bytes(versao), flags, 0)[:-2]
+    return _selar(corpo)
+
+
+def decodificar_ota(dados: bytes):
+    """-> (node, seq, acao, versao, flags). Usado pelo simulador."""
+    if len(dados) != TAM_OTA or dados[2] != MSG_OTA or crc16(dados[:-2]) != \
+            struct.unpack("<H", dados[-2:])[0]:
+        raise PacoteInvalido("ota")
+    _, _, _, node, seq, acao, versao, flags, _ = _OTA.unpack(dados)
+    return node, seq, acao, versao_texto(versao), flags
+
+
+def montar_info(info: Info) -> bytes:
+    """Usado pelo simulador e pelos testes (no sistema real, quem monta é o nó)."""
+    corpo = _INFO.pack(NET_ID, PROTO_VERSAO, MSG_INFO, info.node, info.seq & 0xFFFF,
+                       info.evento, versao_bytes(info.fw), info.erro, 0)[:-2]
+    return _selar(corpo)
+
+
+def decodificar_info(dados: bytes) -> Info:
+    if len(dados) != TAM_INFO:
+        raise PacoteInvalido(f"tamanho {len(dados)} (INFO tem {TAM_INFO})")
+    net, versao, tipo, node, seq, evento, fw, erro, crc = _INFO.unpack(dados)
+    if net != NET_ID:
+        raise PacoteInvalido(f"rede 0x{net:02X}")
+    if versao != PROTO_VERSAO:
+        raise PacoteInvalido(f"versao {versao} (esperada {PROTO_VERSAO})")
+    if tipo != MSG_INFO:
+        raise PacoteInvalido(f"tipo {tipo}")
+    if crc != crc16(dados[:-2]):
+        raise PacoteInvalido("CRC")
+    return Info(node, seq, evento, versao_texto(fw), erro)
 
 
 def montar_ack(node: int, seq: int) -> bytes:

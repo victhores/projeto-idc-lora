@@ -2,6 +2,9 @@
 //  NÓ DE CAMPO: lê 4 DIs e 2 AIs, aciona 2 DOs, conversa com o gateway via LoRa.
 //  A tela OLED mostra o estado local e o último TX/RX para depuração.
 //  STATUS de mudança de DI é repetido até o gateway confirmar (MSG_ACK).
+//  Atualização remota (OTA): o gateway manda MSG_OTA por LoRa, o nó baixa o .bin
+//  pelo Wi-Fi (lib/ota_update) e informa versão e resultado com MSG_INFO.
+//  Guia: docs/ota-firmware.md
 // ============================================================================
 #include <Arduino.h>
 #include <esp_system.h>
@@ -9,6 +12,7 @@
 #include <pinos.h>
 #include <radio.h>
 #include <tela.h>
+#include <ota_update.h>
 #include "analogicas.h"
 
 // ---------- Configuração ----------
@@ -51,6 +55,19 @@ uint8_t  ultimoMotivoTx = 0;
 uint32_t totalTx = 0, totalCmd = 0;
 int16_t  rssiCmd = 0;
 int8_t   snrCmd = 0;
+
+// ---------- Atualização remota (OTA) ----------
+PacoteOta otaRecebido;            // como no comando: o callback copia, o loop() trata
+bool     temOta = false;
+int8_t   infoPendente = -1;       // EventoInfo esperando o rádio ficar livre (-1 = nenhum)
+int16_t  infoErro = 0;            // vai junto com OTA_FALHOU
+uint16_t seqInfo = 0;             // contador próprio: não mexe na contagem de perdidos do STATUS
+uint32_t ultimoInfoMs = 0;
+// Versão nova em teste: repete OTA_NOVO_BOOT (2, 4, 8... 30 s) até o gateway confirmar.
+uint32_t inicioTesteMs = 0;
+uint32_t esperaNovoBootMs = 0;
+uint32_t prazoNovoBootMs = 0;
+const uint32_t NOVO_BOOT_ESPERA_MAX_MS = 30000;
 
 
 // ---------- Entradas digitais com debounce ----------
@@ -198,6 +215,14 @@ void aoReceber(const uint8_t *dados, uint16_t tamanho, int16_t rssi, int8_t snr)
     temAck = true;
     return;
   }
+  if (tamanho == sizeof(PacoteOta)) {
+    PacoteOta o;
+    memcpy(&o, dados, sizeof(o));
+    if (!cabecalhoValido(o.cab, MSG_OTA) || o.cab.nodeId != nodeId || !crcValido(o)) return;
+    otaRecebido = o;
+    temOta = true;
+    return;
+  }
   if (tamanho != sizeof(PacoteComando)) return;
 
   PacoteComando c;
@@ -210,6 +235,114 @@ void aoReceber(const uint8_t *dados, uint16_t tamanho, int16_t rssi, int8_t snr)
   temComando = true;
   rssiCmd = rssi;
   snrCmd = snr;
+}
+
+// ---------- Atualização remota ----------
+
+// INFO = versão do firmware + evento da OTA. Retorna false se o rádio estiver ocupado.
+bool enviarInfo(uint8_t evento, int16_t erro) {
+  PacoteInfo p = {};
+  p.cab.netId  = NET_ID;
+  p.cab.versao = PROTO_VERSAO;
+  p.cab.tipo   = MSG_INFO;
+  p.cab.nodeId = nodeId;
+  p.cab.seq    = seqInfo;
+  p.evento     = evento;
+  VersaoFw v   = otaVersaoAtual();
+  p.fw[0] = v.maior; p.fw[1] = v.menor; p.fw[2] = v.correcao;
+  p.erro       = erro;
+  selarPacote(p);
+  if (!radioEnviar(&p, sizeof(p))) return false;
+  seqInfo++;
+  ultimoInfoMs = millis();
+  char t[12];
+  Serial.printf("TX INFO evento=%u fw=%s erro=%d\n", evento, otaTextoVersao(v, t), erro);
+  return true;
+}
+
+void pedirInfo(uint8_t evento, int16_t erro = 0) {
+  infoPendente = evento;
+  infoErro = erro;
+}
+
+void progressoOta(uint8_t porcento) {
+  char t[12];
+  telaLimpar();
+  telaLinha(0, "NO %04X  ATUALIZANDO", nodeId);
+  telaLinha(1, "para v%s", otaTextoVersao(otaVersaoPedida(), t));
+  telaLinha(2, "baixando: %u%%", porcento);
+  telaLinha(4, "nao desligue a placa");
+  telaMostrar();
+}
+
+// Pedido do gateway (OTA_ATUALIZAR ou OTA_CONFIRMAR). Chamado com o rádio livre.
+void tratarOta(const PacoteOta &o) {
+  VersaoFw alvo = {o.versao[0], o.versao[1], o.versao[2]};
+  char t[12];
+
+  if (o.acao == OTA_CONFIRMAR) {
+    // O gateway ouviu a versão nova: o caminho LoRa até o Pi funciona. Agora ela é definitiva.
+    if (otaAguardandoConfirmacao() && alvo == otaVersaoAtual()) otaConfirmar();
+    return;
+  }
+  if (o.acao != OTA_ATUALIZAR) return;
+
+  Serial.printf("OTA pedida: v%s%s\n", otaTextoVersao(alvo, t),
+                (o.flags & OTA_FLAG_FORCAR) ? " (forcada)" : "");
+  if (otaAguardandoConfirmacao()) { pedirInfo(OTA_FALHOU, OTA_ERR_OCUPADO); return; }
+  if (alvo == otaVersaoAtual() && !(o.flags & OTA_FLAG_FORCAR)) { pedirInfo(OTA_IGNORADO); return; }
+  if (!otaConfigurada()) { pedirInfo(OTA_FALHOU, OTA_ERR_SEM_CONFIG); return; }
+
+  // 1) Avisa o gateway e espera o pacote sair (o rádio só transmite com o loop rodando).
+  enviarInfo(OTA_INICIANDO, 0);
+  uint32_t t0 = millis();
+  while (radioOcupado() && millis() - t0 < TX_TIMEOUT_MS + 500) { radioProcessar(); delay(1); }
+
+  // 2) O download bloqueia o loop() por vários segundos: sem isso o watchdog reiniciaria.
+  disableLoopWDT();
+  radioPausar();
+  for (uint8_t i = 0; i < N_DO; i++) digitalWrite(PIN_DO[i], LOW);  // saídas em estado seguro
+  progressoOta(0);
+
+  // 3) Se der certo, otaBaixarEInstalar() reinicia a placa e não volta.
+  int16_t erro = otaBaixarEInstalar(alvo, progressoOta);
+
+  // 4) Falhou: continua na versão atual, como se nada tivesse acontecido.
+  aplicarComando((1 << N_DO) - 1, estadoDO);  // devolve as saídas como estavam
+  radioRetomar();
+  enableLoopWDT();
+  pedirInfo(OTA_FALHOU, erro);
+}
+
+// Chamado a cada volta do loop() com o rádio livre: teste da versão nova, INFO periódico
+// e envio do INFO pendente.
+void processarInfo() {
+  if (otaAguardandoConfirmacao()) {
+    if (millis() - inicioTesteMs > OTA_PRAZO_CONFIRMAR_MS) otaDesfazer();  // não retorna
+    if (infoPendente < 0 && (int32_t)(millis() - prazoNovoBootMs) >= 0) pedirInfo(OTA_NOVO_BOOT);
+  } else if (infoPendente < 0 && millis() - ultimoInfoMs >= INFO_PERIODO_MS) {
+    pedirInfo(INFO_PERIODICO);
+  }
+
+  if (infoPendente < 0) return;
+  // Não atropela o próprio STATUS: espera o intervalo mínimo entre transmissões.
+  if (millis() - ultimoEnvioMs < INTERVALO_MIN_MS) return;
+  uint8_t evento = (uint8_t)infoPendente;
+  if (!enviarInfo(evento, infoErro)) return;
+  infoPendente = -1;
+  infoErro = 0;
+
+  if (evento == OTA_NOVO_BOOT) {
+    if (otaAguardandoConfirmacao()) {
+      esperaNovoBootMs = esperaNovoBootMs ? esperaNovoBootMs * 2 : 2000;
+      if (esperaNovoBootMs > NOVO_BOOT_ESPERA_MAX_MS) esperaNovoBootMs = NOVO_BOOT_ESPERA_MAX_MS;
+      prazoNovoBootMs = millis() + esperaNovoBootMs;
+    } else {
+      otaEsquecerPedido();         // BOOT_NOVO_OK (bootloader sem rollback): avisou, acabou
+    }
+  } else if (evento == OTA_ROLLBACK) {
+    otaEsquecerPedido();
+  }
 }
 
 const char *motivoCurto(uint8_t m) {
@@ -228,7 +361,9 @@ void desenharTela() {
   uint32_t seg = (millis() - ultimoEnvioMs) / 1000;
 
   telaLimpar();
-  telaLinha(0, "NO %04X   %s", nodeId, radioOcupado() ? "TX..." : "RX");
+  char v[12];
+  telaLinha(0, "NO %04X v%s%s %s", nodeId, otaTextoVersao(otaVersaoAtual(), v),
+            otaAguardandoConfirmacao() ? "?" : "", radioOcupado() ? "TX" : "RX");
   telaLinha(1, "DI %s   DO %s", telaBits(diAtual, N_DI, bDI), telaBits(estadoDO, N_DO, bDO));
   char a0[8], a1[8];
   telaLinha(2, "AI %s / %s mV", textoAi(aiAtual[0], a0), textoAi(aiAtual[1], a1));
@@ -246,6 +381,18 @@ void setup() {
   // Se o último reset foi do watchdog, fica registrado no log (RNF09 / RF17).
   Serial.printf("\nMotivo do reset: %d%s\n", (int)esp_reset_reason(),
                 esp_reset_reason() == ESP_RST_TASK_WDT ? " (watchdog)" : "");
+
+  // Atualização remota: descobre se este boot é de uma versão nova em teste ou de um rollback.
+  EstadoBoot boot = otaInit();
+#ifdef OTA_TESTE_ROLLBACK
+  // Firmware de teste (env node_teste_rollback): quebra de propósito quando chega por OTA,
+  // para ver o ESP32 voltar sozinho para a versão anterior. Gravado pelo USB, roda normal.
+  if (boot == BOOT_NOVO_PENDENTE) {
+    Serial.println("OTA_TESTE_ROLLBACK: travando de proposito antes de confirmar");
+    delay(2000);
+    abort();
+  }
+#endif
 
   // Bytes únicos do MAC ficam nos bits 32..47 (os baixos são o prefixo do fabricante).
   nodeId = (uint16_t)(ESP.getEfuseMac() >> 32);
@@ -275,6 +422,17 @@ void setup() {
   analogicasLer(aiAtual);
   enviarStatus(MOT_BOOT, diAtual, aiAtual);  // avisa o gateway que (re)ligou
 
+  // Logo depois do BOOT vai um INFO com a versão (sai assim que o rádio terminar o BOOT).
+  switch (boot) {
+    case BOOT_NOVO_PENDENTE:
+      inicioTesteMs = millis();
+      pedirInfo(OTA_NOVO_BOOT);      // repete até o gateway mandar OTA_CONFIRMAR
+      break;
+    case BOOT_NOVO_OK:  pedirInfo(OTA_NOVO_BOOT); break;
+    case BOOT_ROLLBACK: pedirInfo(OTA_ROLLBACK);  break;
+    default:            pedirInfo(INFO_BOOT);     break;
+  }
+
   // Watchdog (RNF09): se o loop() travar por mais de ~5 s, a placa reinicia sozinha.
   // O Arduino alimenta o watchdog a cada volta do loop(); por isso nada ali pode bloquear.
   enableLoopWDT();
@@ -295,6 +453,12 @@ void loop() {
   }
   if (radioOcupado()) return;
 
+  if (temOta) {                   // atualização remota: pode não voltar (reinicia na versão nova)
+    temOta = false;
+    tratarOta(otaRecebido);
+    return;
+  }
+
   diAtual = lerEntradasDigitais();
   analogicasLer(aiAtual);
 
@@ -309,5 +473,9 @@ void loop() {
   }
 
   Motivo motivo;
-  if (deveTransmitir(diAtual, aiAtual, motivo)) enviarStatus(motivo, diAtual, aiAtual);
+  if (deveTransmitir(diAtual, aiAtual, motivo)) {
+    enviarStatus(motivo, diAtual, aiAtual);
+    return;
+  }
+  processarInfo();                // INFO só quando não há STATUS para mandar
 }

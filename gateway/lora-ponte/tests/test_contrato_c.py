@@ -39,6 +39,18 @@ int main() {
   a.cab.nodeId = 0x1234; a.cab.seq = 77;
   selarPacote(a); hex(&a, sizeof a);
 
+  PacoteOta o = {};
+  o.cab.netId = NET_ID; o.cab.versao = PROTO_VERSAO; o.cab.tipo = MSG_OTA;
+  o.cab.nodeId = 0x1A2B; o.cab.seq = 300; o.acao = OTA_ATUALIZAR;
+  o.versao[0] = 1; o.versao[1] = 2; o.versao[2] = 30; o.flags = OTA_FLAG_FORCAR;
+  selarPacote(o); hex(&o, sizeof o);
+
+  PacoteInfo in = {};
+  in.cab.netId = NET_ID; in.cab.versao = PROTO_VERSAO; in.cab.tipo = MSG_INFO;
+  in.cab.nodeId = 0x1A2B; in.cab.seq = 4; in.evento = OTA_FALHOU;
+  in.fw[0] = 1; in.fw[1] = 0; in.fw[2] = 0; in.erro = -105;
+  selarPacote(in); hex(&in, sizeof in);
+
   char linha[700];
   quadroMontar(linha, sizeof linha, "RX,12,-61,9,42AB");
   printf("%s", linha);
@@ -65,5 +77,8 @@ def test_c_e_python_iguais(tmp_path):
     assert linhas[0] == st.hex().upper()
     assert linhas[1] == p.montar_comando(0x1234, 9, 3, 1).hex().upper()
     assert linhas[2] == p.montar_ack(0x1234, 77).hex().upper()
-    assert linhas[3] + "\n" == quadro.montar("RX", 12, -61, 9, "42AB").decode()
-    assert linhas[4] == "0"
+    assert linhas[3] == p.montar_ota(0x1A2B, 300, p.OTA_ATUALIZAR, "1.2.30",
+                                     p.OTA_FLAG_FORCAR).hex().upper()
+    assert linhas[4] == p.montar_info(p.Info(0x1A2B, 4, p.OTA_FALHOU, "1.0.0", -105)).hex().upper()
+    assert linhas[5] + "\n" == quadro.montar("RX", 12, -61, 9, "42AB").decode()
+    assert linhas[6] == "0"
