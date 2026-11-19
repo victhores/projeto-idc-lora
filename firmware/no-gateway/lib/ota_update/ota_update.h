@@ -1,8 +1,10 @@
 #pragma once
-// Atualização remota do firmware do nó (OTA): baixa o .bin por HTTP no Wi-Fi e instala.
+// Atualização remota do firmware (OTA): baixa o .bin por HTTP no Wi-Fi e instala.
+// Usada pelo nó (o pedido chega por LoRa) e pelo modem do gateway (o pedido chega do Pi pelo
+// enlace serial).
 //
-// Esta biblioteca não sabe nada de LoRa: quem decide QUANDO atualizar e avisa o gateway é o
-// main.cpp do nó. Aqui ficam só as três peças que dependem do ESP32:
+// Esta biblioteca não sabe nada de LoRa nem do enlace: quem decide QUANDO atualizar e avisa o
+// Pi é o main.cpp de cada firmware. Aqui ficam só as três peças que dependem do ESP32:
 //   1. baixar e gravar a versão nova na outra partição de app (HTTPUpdate do core Arduino);
 //   2. lembrar, entre um boot e outro, qual versão foi pedida (NVS, via Preferences);
 //   3. o "teste no 1º boot" com rollback: a versão nova começa como PENDENTE e só vira
@@ -10,7 +12,8 @@
 //      disso ou chamar otaDesfazer(), o bootloader volta para a versão anterior.
 //
 // Rede e servidor: include/wifi_segredos.h (copie de wifi_segredos_exemplo.h). O arquivo
-// baixado é  OTA_URL_BASE "/node-<maior>.<menor>.<correção>.bin". Guia: docs/ota-firmware.md
+// baixado é  OTA_URL_BASE "/<OTA_NOME>-<maior>.<menor>.<correção>.bin", com OTA_NOME = "node"
+// (padrão) ou "gateway" (-DOTA_NOME no platformio.ini). Guia: docs/ota-firmware.md
 
 #include <Arduino.h>
 #include <stdint.h>

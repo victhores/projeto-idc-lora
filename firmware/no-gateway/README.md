@@ -7,6 +7,7 @@ Um só projeto PlatformIO com dois ambientes, ambos para o Heltec WiFi LoRa 32 V
 | `node` | `src/node/` | Lê 4 DI (debounce) e 2 AI (ADS1115), aciona 2 DO, manda STATUS por LoRa, atualização remota (OTA) |
 | `node_teste_rollback` | `src/node/` | Igual ao `node`, mas quebra de propósito quando chega por OTA (testa o rollback) |
 | `gateway` | `src/gateway/` | Modem LoRa do Raspberry Pi: repassa quadros (USB + UART 47/48) e transmite o que o Pi mandar. Ver `docs/enlace-modem-pi.md` |
+| `gateway_teste_rollback` | `src/gateway/` | Modem que quebra de propósito quando chega por OTA (testa o rollback) |
 | `gateway_wifi` | `src/gateway/` | O mesmo modem com canal Wi-Fi (UDP). Precisa de `include/wifi_segredos.h` |
 | `gateway_legado` | `src/gateway_legado/` | Gateway antigo (tabela de nós + JSON na serial), só para comparação |
 

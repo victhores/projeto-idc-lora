@@ -19,6 +19,8 @@ Node-RED, o db-writer (que grava no banco) e qualquer outro cliente só precisam
 | `idc/<gw>/node/<id>/info` | Pi → clientes | sim | Versão do firmware do nó e último evento (`{"fw": "1.0.1", "evento": "boot", ...}`) |
 | `idc/<gw>/node/<id>/ota` | clientes → Pi | **não** | Pede atualização remota: `{"versao": "1.0.1", "forcar": false, "id": 1}` |
 | `idc/<gw>/node/<id>/ota/estado` | Pi → clientes | sim | Andamento e resultado da atualização (`pedido`, `baixando`, `ok`, `falhou`, `rollback`...) |
+| `idc/<gw>/gateway/ota` | clientes → Pi | **não** | Atualização remota do modem LoRa: `{"versao": "1.2.0"}` |
+| `idc/<gw>/gateway/ota/estado` | Pi → clientes | sim | Andamento e resultado da atualização do modem |
 | `idc/<gw>/gateway/status` | Pi → clientes | sim | `{"online": true/false}` do serviço (LWT) |
 | `idc/<gw>/gateway/enlace` | Pi → clientes | sim | Saúde do enlace com o modem LoRa. `"ok": false` = **alarme** |
 
@@ -72,7 +74,7 @@ Publicado na hora quando muda, e a cada 10 s.
              "linhas_invalidas": 0}],
  "modem": {"uptime_s": 3600, "rx_ok": 1200, "rx_descartados": 3, "tx_ok": 80, "tx_erro": 0,
            "fila_tx": 0, "linhas_invalidas": 0,
-           "boot": {"versao_enlace": "1", "fw": "modem-1.0", "net_id": "42", "motivo_reset": "1"}},
+           "boot": {"versao_enlace": "1", "fw": "1.1.0", "net_id": "42", "motivo_reset": "1"}},
  "tx_sem_canal": 0, "ts": "..."}
 ```
 

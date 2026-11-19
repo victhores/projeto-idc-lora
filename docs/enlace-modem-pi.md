@@ -44,11 +44,12 @@ enorme (um STATUS vira uma linha de ~55 caracteres, menos de 5 ms).
 
 | Linha | Quando | Campos |
 | --- | --- | --- |
-| `$BOOT,<versao_enlace>,<fw>,<net_id>,<motivo_reset>` | Ao ligar | Versão do enlace (1), versão do firmware (`modem-1.0`), `NET_ID` em hex, `esp_reset_reason()` (6 = watchdog) |
+| `$BOOT,<versao_enlace>,<fw>,<net_id>,<motivo_reset>` | Ao ligar | Versão do enlace (1), versão do firmware (`1.1.0`; antes da OTA era `modem-1.0`), `NET_ID` em hex, `esp_reset_reason()` (6 = watchdog) |
 | `$HB,<uptime_s>,<rx_ok>,<rx_desc>,<tx_ok>,<tx_erro>,<fila_tx>,<linhas_inv>` | A cada 1 s | Contadores desde o boot |
 | `$RX,<n>,<rssi>,<snr>,<hex>` | Quadro LoRa recebido e aceito | `n` = contador de recepções do modem (descarta a cópia que chega por outro canal), RSSI em dBm, SNR em dB |
 | `$TXOK,<ref>` | Quadro do Pi transmitido | `ref` do `$TX` |
 | `$TXERR,<ref>,<motivo>` | Quadro do Pi não transmitido | `cheia` (fila de 8 cheia), `invalido` (hex ruim ou 1º byte ≠ `NET_ID`), `timeout` (rádio não terminou o TX) |
+| `$INFO,<evento>,<fw>,<erro>` | No boot e durante a atualização remota | Evento (0..6, os mesmos do `MSG_INFO` do nó: 1 boot, 2 iniciando, 3 ignorado, 4 falhou, 5 novo boot, 6 rollback), versão rodando, código de erro. Ver [`ota-firmware.md`](ota-firmware.md#6-atualização-remota-do-modem-do-gateway) |
 
 **Filtro do modem antes do `$RX`:** CRC do rádio ok, 1º byte = `NET_ID` (0x42) e os 2 últimos bytes =
 CRC-16 dos anteriores (little-endian). Isso vale para qualquer tipo de pacote, inclusive tipos que
@@ -60,6 +61,8 @@ ainda não existem. O modem **não** olha versão, tipo, nó, DI, DO ou AI.
 | --- | --- |
 | `$TX,<ref>,<hex>` | `ref` = 1..65535, escolhido pelo Pi. O quadro entra numa fila de 8 e sai assim que o rádio estiver livre |
 | `$HB,<uptime_s>` | A cada 1 s, por todos os canais abertos. O modem mostra na tela por quais canais o Pi está falando |
+| `$OTA,<versao>,<flags>` | Atualizar o firmware do modem para `versao` (`1.2.0`); flags bit 0 = reinstalar mesmo se for a atual |
+| `$OTAOK,<versao>` | Resposta ao `$INFO` de novo boot: a versão nova funciona e vira definitiva |
 
 ## Heartbeat e falhas
 

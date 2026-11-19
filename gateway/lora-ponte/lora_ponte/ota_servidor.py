@@ -2,10 +2,11 @@
 
 O nó recebe o pedido por LoRa, liga o Wi-Fi e baixa daqui:
 
-    GET /node-1.0.1.bin     o firmware (com o cabeçalho x-MD5, que o ESP32 confere)
+    GET /node-1.0.1.bin     firmware do nó (com o cabeçalho x-MD5, que o ESP32 confere)
+    GET /gateway-1.1.0.bin  firmware do modem do gateway
     GET /                   lista em JSON das versões disponíveis (para conferir no navegador)
 
-Só serve arquivos ``node-<maior>.<menor>.<correção>.bin`` da pasta configurada: nada de
+Só serve arquivos ``node-x.y.z.bin`` e ``gateway-x.y.z.bin`` da pasta configurada: nada de
 listar diretórios nem sair da pasta. O lora-ponte sobe este servidor numa thread quando
 ``OTA_PORTA`` não é 0 (padrão 8070, pasta ``OTA_PASTA``). Também roda sozinho:
 
@@ -28,7 +29,7 @@ from typing import Dict, Optional, Tuple
 
 log = logging.getLogger(__name__)
 
-NOME_VALIDO = re.compile(r"^node-(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.bin$")
+NOME_VALIDO = re.compile(r"^(node|gateway)-(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.bin$")
 
 
 class _CacheMd5:
@@ -62,10 +63,11 @@ def listar_versoes(pasta: str) -> list:
     for nome in nomes:
         m = NOME_VALIDO.match(nome)
         if m and os.path.isfile(os.path.join(pasta, nome)):
-            versoes.append({"versao": ".".join(str(int(x)) for x in m.groups()),
+            versoes.append({"alvo": m.group(1),
+                            "versao": ".".join(str(int(x)) for x in m.groups()[1:]),
                             "arquivo": nome,
                             "bytes": os.path.getsize(os.path.join(pasta, nome))})
-    versoes.sort(key=lambda v: tuple(int(x) for x in v["versao"].split(".")))
+    versoes.sort(key=lambda v: (v["alvo"], tuple(int(x) for x in v["versao"].split("."))))
     return versoes
 
 

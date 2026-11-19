@@ -12,6 +12,13 @@ Enlace com o modem
   e o Wi-Fi estiver ok, os comandos e ACKs passam a sair pelo Wi-Fi sozinhos.
 - O mesmo ``$RX`` pode chegar por dois canais: o número ``n`` do quadro descarta a cópia.
 - Estado publicado (retido) em ``idc/<gw>/gateway/enlace``. ``"ok": false`` é o alarme.
+
+Atualização remota do modem (docs/ota-firmware.md)
+--------------------------------------------------
+``idc/<gw>/gateway/ota`` -> ``$OTA,<versao>,<flags>`` ao modem. Ele responde ``$INFO`` (mesmos
+eventos do MSG_INFO do nó), baixa ``gateway-<versao>.bin`` pelo Wi-Fi e reinicia. Quando a
+versão nova manda ``$INFO`` de novo boot, a ponte responde ``$OTAOK`` e ela vira definitiva.
+Andamento em ``idc/<gw>/gateway/ota/estado`` (retido).
 """
 
 from __future__ import annotations
@@ -25,6 +32,7 @@ import time
 from collections import OrderedDict
 from typing import Callable, Dict, List, Optional, Sequence
 
+from . import protocolo as p
 from . import quadro
 from .canais import Canal
 from .rede import Rede, agora_iso
@@ -35,6 +43,9 @@ HB_PERIODO_S = 1.0
 HB_TIMEOUT_S = 3.5
 ENLACE_PUBLICAR_S = 10.0
 DEDUP_TAMANHO = 256
+OTA_MODEM_RESPOSTA_S = 2.0     # espera pelo $INFO antes de repetir o $OTA
+OTA_MODEM_TENTATIVAS = 3
+OTA_MODEM_INSTALAR_S = 180.0   # do "iniciando" até o $INFO de novo boot
 
 
 class EstadoCanal:
@@ -68,6 +79,7 @@ class Ponte:
         self._reset_cmd = reset_cmd
         self._reset_apos_s = reset_apos_s
         self._ultimo_reset = -1e9
+        self.ota_modem: Optional[dict] = None   # pedido de OTA do modem em andamento
 
     def ligar_mqtt(self, publicar: Callable[[str, dict, bool], None]) -> None:
         """Troca a função de publicação (a ponte é criada antes do cliente MQTT)."""
@@ -147,6 +159,8 @@ class Ponte:
                                 campos[2] if len(campos) > 2 else "?")
             elif tipo == "BOOT":
                 self._boot(canal, campos)
+            elif tipo == "INFO":
+                self._info_modem(campos)
             else:
                 log.debug("[%s] tipo desconhecido: %s", canal, tipo)
         except (ValueError, IndexError) as e:
@@ -174,6 +188,7 @@ class Ponte:
                 "motivo_reset": campos[4] if len(campos) > 4 else "?"}
         log.warning("modem (re)iniciou: %s (via %s)", info, canal)
         self.modem["boot"] = info
+        self.modem["fw"] = campos[2]
         self._vistos.clear()                # o modem recomeça o n do zero
         self._tx_pendentes.clear()
         if campos[1] != "1":
@@ -205,6 +220,9 @@ class Ponte:
 
     # ------------------------------------------------------------------ MQTT -> rede
     def _mensagem_mqtt(self, sub: str, payload: bytes, retido: bool) -> None:
+        if sub == "gateway/ota":
+            self._pedido_ota_modem(payload, retido)
+            return
         partes = sub.split("/")
         if len(partes) < 3 or partes[0] != "node":
             return
@@ -259,6 +277,102 @@ class Ponte:
             return
         self.rede.ota(node, versao, forcar, ota_id)
 
+    # ------------------------------------------------------------------ OTA do modem
+    def _pub_ota_modem(self, estado: dict) -> None:
+        estado["ts"] = agora_iso()
+        self._publicar("gateway/ota/estado", estado, True)
+
+    def _pedido_ota_modem(self, payload: bytes, retido: bool) -> None:
+        if retido:
+            log.warning("pedido de OTA do modem retido ignorado (publique sem retain)")
+            return
+        try:
+            versao, forcar, ota_id = _pedido_ota_json(payload)
+            versao = p.versao_texto(p.versao_bytes(versao))
+        except ValueError as e:
+            self._pub_ota_modem({"id": None, "resultado": "invalido", "erro_texto": str(e)})
+            return
+        if self.ota_modem and self.ota_modem["fase"] == "baixando":
+            self._pub_ota_modem({"id": ota_id, "versao": versao, "resultado": "ocupado",
+                                 "erro_texto": f"o modem já está instalando "
+                                               f"{self.ota_modem['versao']}"})
+            return
+        self.ota_modem = {"versao": versao, "flags": p.OTA_FLAG_FORCAR if forcar else 0,
+                          "id": ota_id, "fase": "pedido", "tentativas": 0, "enviado": 0.0}
+        self._enviar_ota_modem()
+
+    def _enviar_ota_modem(self) -> None:
+        o = self.ota_modem
+        canal = self.canal_ativo()
+        o["tentativas"] += 1
+        o["enviado"] = self._relogio()
+        if canal is None:
+            log.warning("OTA do modem: sem enlace (tentativa %d)", o["tentativas"])
+        else:
+            canal.escrever(quadro.montar("OTA", o["versao"], o["flags"]))
+            log.info("OTA -> modem versão %s (tentativa %d/%d)", o["versao"], o["tentativas"],
+                     OTA_MODEM_TENTATIVAS)
+        self._pub_ota_modem({"id": o["id"], "versao": o["versao"], "resultado": "pedido",
+                             "tentativas": o["tentativas"]})
+
+    def _fim_ota_modem(self, resultado: str, fw: Optional[str], erro: int = 0) -> None:
+        o, self.ota_modem = self.ota_modem, None
+        estado = {"id": o["id"] if o else None, "versao": o["versao"] if o else None,
+                  "resultado": resultado, "fw": fw}
+        if erro:
+            estado["erro"] = erro
+            estado["erro_texto"] = p.ERROS_OTA.get(erro, "erro da HTTPUpdate")
+        log.info("OTA do modem: %s (rodando %s)", resultado, fw)
+        self._pub_ota_modem(estado)
+
+    def _info_modem(self, campos: List[str]) -> None:
+        # $INFO,<evento>,<fw>,<erro>
+        evento, fw, erro = int(campos[1]), campos[2], int(campos[3]) if len(campos) > 3 else 0
+        self.modem["fw"] = fw
+        self.modem["info"] = {"evento": p.EVENTOS_INFO.get(evento, "desconhecido"), "fw": fw,
+                              "erro": erro}
+        o = self.ota_modem
+        if evento == p.OTA_NOVO_BOOT:
+            # O modem novo falou pelo enlace: confirma (sempre; ele repete até ouvir).
+            self.transmitir_linha(quadro.montar("OTAOK", fw))
+            if o:
+                self._fim_ota_modem("ok" if fw == o["versao"] else "versao_diferente", fw)
+        elif evento == p.OTA_INICIANDO:
+            if o:
+                o["fase"] = "baixando"
+                o["enviado"] = self._relogio()
+                self._pub_ota_modem({"id": o["id"], "versao": o["versao"],
+                                     "resultado": "baixando", "fw": fw})
+        elif evento == p.OTA_IGNORADO:
+            self._fim_ota_modem("ignorado", fw)
+        elif evento == p.OTA_FALHOU:
+            self._fim_ota_modem("falhou", fw, erro)
+        elif evento == p.OTA_ROLLBACK:
+            self._fim_ota_modem("rollback", fw)
+
+    def transmitir_linha(self, linha: bytes) -> None:
+        """Manda uma linha de controle ao modem pelo canal ativo (ou por todos, se nenhum)."""
+        canal = self.canal_ativo()
+        for c in ([canal] if canal else [c for c in self.canais if c.aberto]):
+            c.escrever(linha)
+
+    def _tick_ota_modem(self, agora: float) -> None:
+        o = self.ota_modem
+        if not o:
+            return
+        if o["fase"] == "pedido" and agora - o["enviado"] >= OTA_MODEM_RESPOSTA_S:
+            if o["tentativas"] >= OTA_MODEM_TENTATIVAS:
+                self.ota_modem = None
+                self._pub_ota_modem({"id": o["id"], "versao": o["versao"],
+                                     "resultado": "sem_resposta",
+                                     "tentativas": o["tentativas"]})
+            else:
+                self._enviar_ota_modem()
+        elif o["fase"] == "baixando" and agora - o["enviado"] >= OTA_MODEM_INSTALAR_S:
+            self.ota_modem = None
+            self._pub_ota_modem({"id": o["id"], "versao": o["versao"],
+                                 "resultado": "tempo_esgotado"})
+
     # ------------------------------------------------------------------ tempo
     def _tarefas_periodicas(self) -> None:
         agora = self._relogio()
@@ -269,6 +383,7 @@ class Ponte:
                 if c.aberto:
                     c.escrever(linha)
         self._avaliar_enlace()
+        self._tick_ota_modem(agora)
         self._talvez_reiniciar_modem(agora)
 
     def resumo_enlace(self) -> dict:

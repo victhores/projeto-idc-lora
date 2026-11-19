@@ -28,6 +28,11 @@
   #define OTA_TEM_CONFIG 0
 #endif
 
+// Nome do arquivo no servidor: <OTA_NOME>-<versão>.bin ("node" ou "gateway").
+#ifndef OTA_NOME
+  #define OTA_NOME "node"
+#endif
+
 #ifndef FW_VERSAO
   #define FW_VERSAO "0.0.0"   // defina no platformio.ini: -DFW_VERSAO=\"1.0.0\"
 #endif
@@ -188,7 +193,7 @@ int16_t otaBaixarEInstalar(const VersaoFw &alvo, CallbackProgresso progresso) {
 
   char v[12];
   char url[160];
-  snprintf(url, sizeof url, "%s/node-%s.bin", OTA_URL_BASE, otaTextoVersao(alvo, v));
+  snprintf(url, sizeof url, "%s/" OTA_NOME "-%s.bin", OTA_URL_BASE, otaTextoVersao(alvo, v));
 
   Serial.printf("[ota] conectando no Wi-Fi '%s'...\n", WIFI_SSID);
   WiFi.mode(WIFI_STA);

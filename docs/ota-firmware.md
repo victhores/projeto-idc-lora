@@ -1,6 +1,7 @@
-# Atualização remota do firmware do nó (OTA)
+# Atualização remota do firmware (OTA): nós e modem do gateway
 
 Ponto extra do projeto: trocar o firmware de um nó sem tirar a placa do lugar e sem cabo USB.
+O modem LoRa do gateway também pode ser atualizado do mesmo jeito (seção 6).
 O pedido sai do painel (MQTT), atravessa o gateway por LoRa e o nó baixa o arquivo novo pelo Wi-Fi.
 
 ```
@@ -56,7 +57,8 @@ outra, ela avisa `OTA_ROLLBACK` ao gateway.
 
 Dois tipos novos em `lib/protocolo/protocolo.h`, espelhados em `lora_ponte/protocolo.py`. Como têm
 tamanhos próprios, o `PROTO_VERSAO` continua 2 e nada do que já existia mudou (STATUS, COMANDO e
-ACK são os mesmos; o modem do gateway não precisa ser regravado).
+ACK são os mesmos. Para atualizar só os **nós**, o modem do gateway não precisa ser regravado,
+porque ele repassa qualquer tipo de pacote.
 
 | Tipo | Direção | Tamanho | Corpo (depois do cabeçalho de 7 bytes) |
 | --- | --- | --- | --- |
@@ -243,6 +245,8 @@ Valores de `resultado`:
 | `firmware/no-gateway/lib/protocolo/` | Pacotes `PacoteOta`/`PacoteInfo`; `radioPausar()`/`radioRetomar()` |
 | `firmware/no-gateway/platformio.ini` | `custom_fw_versao`, tabela de partições, `node_teste_rollback` |
 | `firmware/no-gateway/scripts/ota_copiar.py` | Copia o `.bin` para `ota/node-<versão>.bin` depois do build |
+| `firmware/no-gateway/src/gateway/main.cpp` | OTA do modem: `$OTA`/`$OTAOK`/`$INFO` no enlace (seção 6) |
+| `gateway/lora-ponte/lora_ponte/ponte.py` | OTA do modem pelo enlace (`gateway/ota`) |
 | `gateway/lora-ponte/lora_ponte/rede.py` | Pedido, repetição, confirmação e resultados (`Rede.ota`) |
 | `gateway/lora-ponte/lora_ponte/ota_servidor.py` | Servidor HTTP dos firmwares, com `x-MD5` |
 | `gateway/lora-ponte/tests/test_ota.py` | Testes da parte do Pi (pacotes, fluxo, MQTT, simulador, servidor) |
@@ -259,3 +263,39 @@ Valores de `resultado`:
   ficam fora do escopo do projeto.
 - O nó precisa de Wi-Fi só durante a atualização; no resto do tempo o Wi-Fi fica desligado.
 - A versão é `maior.menor.correção`, cada número de 0 a 255.
+
+## 6. Atualização remota do modem do gateway
+
+O Heltec do gateway fica ligado ao Pi pela UART/USB, então o pedido não passa pelo LoRa: vai pelo
+próprio enlace serial. O resto é igual ao nó (mesma `lib/ota_update`, mesmo servidor, mesmo rollback).
+
+```
+mosquitto_pub ... -t idc/gw1/gateway/ota -m '{"versao":"1.2.0"}'
+  lora-ponte ──$OTA,1.2.0,0──> modem ──$INFO,2,1.1.0,0 (iniciando)──> lora-ponte
+  modem liga o Wi-Fi, baixa http://<PI_IP>:8070/gateway-1.2.0.bin e reinicia
+  modem ──$BOOT,1,1.2.0,...  $INFO,5,1.2.0,0 (novo boot)──> lora-ponte ──$OTAOK,1.2.0──> modem
+```
+
+- **Versão:** `custom_fw_versao` do `env:gateway` (começa em 1.1.0). Vai no `$BOOT` e no
+  `gateway/enlace` (`modem.fw`).
+- **Arquivo:** o build gera `firmware/no-gateway/ota/gateway-<versão>.bin`; copie para a mesma pasta
+  do Pi (`/var/lib/lora-ponte/firmware`).
+- **Confirmação:** a versão nova só fica se o Pi responder `$OTAOK` em 3 min, ou seja, se o enlace
+  com o Pi funcionar. Senão, ou se ela travar, o modem volta para a anterior e manda
+  `$INFO,6` (rollback).
+- **Durante o download** (uns 20 s) o modem não manda `$HB`, então o Pi publica o alarme de enlace
+  (`gateway/enlace` com `"ok": false`) até ele voltar. Os pacotes dos nós desse intervalo se perdem
+  (a mudança de DI é repetida pelo nó até o ACK, então essa não se perde).
+- **`gateway_wifi`:** se a atualização falhar, o modem reinicia para refazer o canal Wi-Fi do enlace.
+- **1ª vez:** grave pelo USB uma vez o firmware `gateway` desta versão (o antigo não entende `$OTA`).
+  O `include/wifi_segredos.h` precisa existir também no build do gateway.
+- **Teste de rollback:** ambiente `gateway_teste_rollback` (versão 9.9.9).
+
+| Tópico | Direção | Retido | Conteúdo |
+| --- | --- | --- | --- |
+| `idc/<gw>/gateway/ota` | clientes → Pi | **não** | `{"versao": "1.2.0", "forcar": false, "id": 1}` (ou só `1.2.0`) |
+| `idc/<gw>/gateway/ota/estado` | Pi → clientes | sim | Mesmos `resultado` da tabela da seção 3 |
+
+Linhas novas do enlace (detalhes em [`enlace-modem-pi.md`](enlace-modem-pi.md)): `$OTA,<versao>,<flags>`
+e `$OTAOK,<versao>` (Pi → modem), `$INFO,<evento>,<fw>,<erro>` (modem → Pi, mesmos eventos e
+códigos de erro do nó).

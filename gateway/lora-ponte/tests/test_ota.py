@@ -266,3 +266,49 @@ def test_servidor_recusa(servidor, caminho):
     with pytest.raises(urllib.error.HTTPError) as e:
         urllib.request.urlopen(base + caminho)
     assert e.value.code == 404
+
+
+# ---------------------------------------------------------------------- OTA do modem do gateway
+def _linhas(canal, tipo):
+    return [quadro.abrir(l) for l in canal.escrito if l.startswith(b"$" + tipo.encode() + b",")]
+
+
+def _do_modem(ponte, canal, *campos):
+    ponte.tratar_evento(("linha", canal, quadro.montar(*campos).rstrip()))
+
+
+def test_ota_do_modem_completa():
+    ponte, canal, pub = _ponte()
+    ponte.tratar_evento(("mqtt", "gateway/ota", b'{"versao": "1.2.0", "id": "g1"}', False))
+    assert _linhas(canal, "OTA") == [["OTA", "1.2.0", "0"]]
+    _do_modem(ponte, canal, "INFO", p.OTA_INICIANDO, "1.1.0", 0)
+    _do_modem(ponte, canal, "BOOT", 1, "1.2.0", "42", 1)        # reiniciou na versão nova
+    _do_modem(ponte, canal, "INFO", p.OTA_NOVO_BOOT, "1.2.0", 0)
+    assert _linhas(canal, "OTAOK") == [["OTAOK", "1.2.0"]]
+    estados = [d for s, d, r in pub if s == "gateway/ota/estado"]
+    assert [e["resultado"] for e in estados] == ["pedido", "baixando", "ok"]
+    assert estados[-1]["id"] == "g1" and ponte.modem["fw"] == "1.2.0"
+    assert ponte.resumo_enlace()["modem"]["fw"] == "1.2.0"
+
+
+def test_ota_do_modem_falha_e_sem_resposta():
+    ponte, canal, pub = _ponte()
+    ponte.tratar_evento(("mqtt", "gateway/ota", b"1.2.0", False))
+    _do_modem(ponte, canal, "INFO", p.OTA_FALHOU, "1.1.0", 2)
+    fim = [d for s, d, r in pub if s == "gateway/ota/estado"][-1]
+    assert fim["resultado"] == "falhou" and "Wi-Fi" in fim["erro_texto"]
+
+    ponte.tratar_evento(("mqtt", "gateway/ota", b"1.2.0", False))
+    for _ in range(3):
+        ponte._relogio.avancar(2.0)
+        _do_modem(ponte, canal, "HB", 1, 0, 0, 0, 0, 0, 0)          # enlace continua vivo
+        ponte.passo()
+    assert len(_linhas(canal, "OTA")) == 4
+    assert [d for s, d, r in pub if s == "gateway/ota/estado"][-1]["resultado"] == "sem_resposta"
+
+
+def test_servidor_lista_node_e_gateway(tmp_path):
+    (tmp_path / "gateway-1.1.0.bin").write_bytes(b"\xe9" * 10)
+    (tmp_path / "node-1.0.0.bin").write_bytes(b"\xe9" * 10)
+    assert [(v["alvo"], v["versao"]) for v in listar_versoes(str(tmp_path))] == \
+        [("gateway", "1.1.0"), ("node", "1.0.0")]
