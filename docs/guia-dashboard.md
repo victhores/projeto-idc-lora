@@ -17,9 +17,13 @@ já existe, como rodar e o que falta fazer em cada requisito. Detalhes do banco 
 
 | Página | O que mostra | Requisito |
 | --- | --- | --- |
-| Visão geral | tabela com estado de cada nó (online, último contato, RSSI, tempo ligado) e diagnóstico de 24 h | RF13, RF17 |
+| Visão geral | aviso de nós aguardando aprovação; estado de cada nó (online, último contato, RSSI) e diagnóstico de 24 h | RF13, RF17 |
 | Nó | escolha do nó; valores atuais de cada canal com nome e unidade; gráfico das analógicas na última hora | RF11, RF16 |
-| Cadastro | formulário para renomear canal (nome, unidade, descrição) e lista dos canais | RF12 |
+| Aprovação de nós | nós novos detectados (primeiro e último contato, RSSI) com *Aprovar* / *Rejeitar*; nós já decididos com *Voltar para aguardando* | RNF10, RNF11 |
+
+Todas as telas, menos a de aprovação, mostram **só nós aprovados**. Não há tela para editar nomes,
+unidades ou escalas: isso não fica na mão de quem usa o dashboard (ver
+[Aprovação de nós](banco-de-dados.md#aprovação-de-nós)).
 
 O exemplo é ponto de partida: pode mudar layout, textos, cores e reorganizar à vontade.
 
@@ -51,7 +55,9 @@ LORA_CANAIS=udp:127.0.0.1:1700 .venv/bin/python -m lora_ponte
 .venv/bin/python -m lora_ponte.simulador --udp 127.0.0.1:1700 --nos 3
 ```
 
-O nó `1111` já vem cadastrado como "Bancada 1"; os outros aparecem com nomes padrão (DI1, AI1…).
+Os nós aparecem como **aguardando aprovação**: aprove-os na página *Aprovação de nós* para os dados
+começarem a ser gravados. O `1111` já vem com nomes de exemplo ("Bancada 1"); os outros com nomes
+padrão (DI1, AI1…).
 
 > Se você também tiver o Node-RED instalado no computador (`node-red` pelo npm), feche-o antes:
 > os dois usam a porta 1880 e o navegador pode abrir o errado.
@@ -74,19 +80,23 @@ Todas as telas que leem o banco seguem o mesmo padrão:
 - **Horário:** o banco devolve UTC; a function de formatação converte com
   `toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })`.
 - **Erros do banco** (permissão, consulta errada) caem no nó *catch* e aparecem como aviso no dashboard.
+- **Cuidado com `msg.params`:** se a mensagem de uma consulta com `$1…` seguir para outra consulta
+  sem parâmetros, o Postgres recusa ("bind message supplies N parameters"). Para encadear, mande uma
+  mensagem nova (`return [aviso, {}]`), como faz a function *resultado da decisão*.
 
 ## O que consultar para cada tela
 
 | Precisa de | Consulta |
 | --- | --- |
-| Lista de nós | `SELECT id, nome FROM no ORDER BY id` |
+| Lista de nós | `SELECT id, nome FROM no WHERE situacao = 'aprovado' ORDER BY id` |
+| Nós aguardando aprovação | `SELECT id, criado_em, visto_em, ultimo_rssi FROM no WHERE situacao = 'pendente'` |
+| Aprovar / rejeitar | `UPDATE no SET situacao = $3, decidido_em = now() WHERE gateway_id = $1 AND id = $2` |
 | Estado de cada nó | `SELECT * FROM v_estado_no` |
 | Canais de um nó (nome, unidade, valor atual) | `SELECT * FROM v_estado_canal WHERE no_id = $1` |
 | Histórico de um nó | `SELECT ts, nome, valor, unidade FROM v_leitura WHERE no_id = $1 AND ts > now() - interval '1 hour'` |
 | Saídas que podem ser comandadas | `SELECT canal, nome FROM canal WHERE no_id = $1 AND escrita` (`do1` → tópico `cmd/do/1`) |
 | Últimos comandos e confirmações | `SELECT ts, cmd_id, resultado, tentativas FROM comando_ack WHERE no_id = $1 ORDER BY ts DESC LIMIT 10` |
 | Diagnóstico | `SELECT * FROM v_diagnostico_no` |
-| Editar cadastro | `UPDATE canal SET nome = $4 ... WHERE gateway_id = $1 AND no_id = $2 AND canal = $3` |
 
 Precisa de algo que não está aqui? Peça ao Lucas uma view nova em vez de escrever um SQL grande no
 flow: fica testada no banco e documentada.
@@ -109,7 +119,7 @@ também um `mqtt in` em `idc/+/node/+/telemetry` para atualizar os valores na ho
 | Requisito | Situação | Próximo passo |
 | --- | --- | --- |
 | RF11 painel por nó gerado pelo cadastro | exemplo pronto (página Nó) | ajustar visual; ex.: indicadores em vez de tabela |
-| RF12 editar nome, descrição e unidade | exemplo pronto (página Cadastro) | trocar campos de texto por listas de nó e canal |
+| RF12 editar nome, descrição e unidade | **retirado do dashboard** (decisão de 19/11: cadastro não fica na mão do usuário) | só por SQL do administrador; nós novos entram por aprovação |
 | RF13 estado, RSSI e último contato | exemplo pronto (Visão geral) | destacar offline (cor) e, se preciso, MQTT ao vivo |
 | RF14 escrever saídas com confirmação | **a fazer** (o `lora-ponte` já aceita comandos) | `ui-switch` → `mqtt out` em `idc/gw1/node/<id>/cmd/do/1` com `true`/`false`, ou `cmd` com `{"do": [1, null], "id": 17}`; mostrar o `cmd/ack` (`ok` / `falhou`). O db-writer já grava cada confirmação em `comando_ack` |
 | RF16 gráfico de tendência | exemplo pronto (página Nó, 1 h) | escolher período (1 h, 24 h) e canais |
@@ -118,8 +128,8 @@ também um `mqtt in` em `idc/+/node/+/telemetry` para atualizar os valores na ho
 
 ## Regras combinadas
 
-- **O banco é do Lucas; as telas são do Bruno.** O Node-RED só lê o banco e edita o cadastro; quem grava
-  telemetria e status é o db-writer.
+- **O banco é do Lucas; as telas são do Bruno.** O Node-RED só lê o banco e aprova/rejeita nós; quem
+  grava telemetria e status é o db-writer.
 - **Nada de senha no flow.** Banco por variáveis de ambiente; MQTT pelo `flows_cred.json` (fora do git).
 - **Mudança de view ou tabela** que as telas usam é combinada entre os dois antes.
 - **Commit do `flows.json`** a cada tela que funcionar, com print em `docs/evidencias/`.

@@ -137,6 +137,18 @@ cd .. && docker compose up -d
 O Node-RED **não** precisa mais da porta serial no contêiner: ele conversa com o Mosquitto e lê o
 PostgreSQL. Dashboard em `http://<pi>:1880/dashboard`. Banco: [`banco-de-dados.md`](banco-de-dados.md).
 
+- **Senhas antes da primeira subida.** O Postgres só lê `POSTGRES_PASSWORD` e `DASHBOARD_DB_PASSWORD`
+  com o volume vazio; trocar no `.env` depois não muda o banco.
+- **Aprovar os nós.** Cada nó novo aparece em *Aprovação de nós* no dashboard e só tem os dados
+  gravados depois de aprovado ([por quê](banco-de-dados.md#aprovação-de-nós)).
+- **Banco criado antes de 19/11** (sem aprovação de nós)? Depois do `git pull`, aplique a migração e
+  recrie os serviços:
+  ```bash
+  docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+    < db/migracoes/001-aprovacao-de-nos.sql
+  docker compose up -d --build
+  ```
+
 ## 5. Instalar o lora-ponte
 
 ```bash
@@ -352,3 +364,7 @@ Testes automáticos (também rodam no CI): `python -m pytest gateway/lora-ponte/
 | Modem reinicia ao abrir a USB | DTR/RTS do CP2102; o serviço já abre com os dois desligados. Use a UART na versão final |
 | `cmd/ack` sempre `falhou` | Nó fora de alcance, ou id do tópico errado (4 dígitos hex, como na tela do nó) |
 | Node-RED não recebe nada | Usuário/senha do `mqtt-broker`, ou servidor `localhost` dentro do contêiner (use `mosquitto`) |
+| Dashboard vazio, mas o MQTT recebe | Nó ainda não aprovado (página *Aprovação de nós*), ou db-writer sem gravar (`docker compose logs db-writer`) |
+| `failed to bind host port 0.0.0.0:5432: address already in use` | PostgreSQL instalado direto no Pi ocupando a porta: `sudo systemctl disable --now postgresql` |
+| db-writer: `failed to resolve host None` | O psycopg mostra `None`, mas o nome que não resolve é `postgres`: contêiner do banco fora da rede (veja a linha acima); `docker compose down && docker compose up -d` |
+| db-writer: `password authentication failed` | Senha do `.env` trocada depois da primeira subida; `ALTER USER idc PASSWORD '...'` ou recriar o volume |
