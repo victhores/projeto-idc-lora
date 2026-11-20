@@ -173,6 +173,7 @@ INFO lora_ponte.rede: node 1A2B online
 | `MQTT_USER` / `MQTT_PASSWORD` | vazio | Usuário `bridge` do Mosquitto |
 | `MODEM_RESET_CMD` | vazio (desligado) | Comando que reinicia o modem (seção 6.3) |
 | `MODEM_RESET_APOS_S` | `20` | Segundos sem enlace antes do reset |
+| `LORA_CHAVE` | chave de demonstração | Chave da assinatura dos quadros LoRa (32 dígitos hex). A mesma do `include/chave_lora.h` dos nós ([protocolo](protocolo-lora.md#assinatura-no-ar-todos-os-tipos)) |
 | `LOG_LEVEL` | `INFO` | `DEBUG` mostra cada linha do enlace |
 
 Exemplos de `LORA_CANAIS`:

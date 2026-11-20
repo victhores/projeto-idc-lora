@@ -4,6 +4,7 @@ from conftest import Relogio
 
 from lora_ponte import protocolo as p
 from lora_ponte import quadro
+from lora_ponte.assinatura import Assinatura
 from lora_ponte.canais import Canal
 from lora_ponte.ponte import HB_TIMEOUT_S, Ponte
 
@@ -49,8 +50,16 @@ class Ambiente:
         return [d for s, d, _ in self.pub if s == "gateway/enlace"][-1]
 
 
+ASSIN = Assinatura()   # chave de demonstração, a mesma que a Ponte usa por padrão
+
+
+def do_ar(tx_hex):
+    """Quadro que a ponte mandou ao modem -> pacote de sempre (confere a assinatura)."""
+    return ASSIN.abrir(bytes.fromhex(tx_hex))
+
+
 def status_hex(seq=0, motivo=p.MOT_MUDANCA_DI, dout=0):
-    return p.montar_status(p.Status(0x1A2B, seq, motivo, 1, dout, [0, 0])).hex().upper()
+    return ASSIN.fechar(p.montar_status(p.Status(0x1A2B, seq, motivo, 1, dout, [0, 0]))).hex().upper()
 
 
 def test_alarme_sem_heartbeat_e_volta():
@@ -75,7 +84,7 @@ def test_rx_gera_ack_pelo_canal_preferido_e_descarta_copia():
     assert len(tel) == 1
     txs = a.canais[0].tx()
     assert len(txs) == 1 and a.canais[1].tx() == []        # um ACK só, pelo 1º canal
-    assert bytes.fromhex(txs[0][2]) == p.montar_ack(0x1A2B, 3)
+    assert do_ar(txs[0][2]) == p.montar_ack(0x1A2B, 3)
 
 
 def test_failover_para_o_segundo_canal():
@@ -98,8 +107,8 @@ def test_comando_mqtt_vai_ao_radio():
     a.ponte.tratar_evento(("mqtt", "node/1A2B/cmd/do/2", b"true", False))
     txs = a.canais[0].tx()
     assert len(txs) == 2
-    assert p.decodificar_comando(bytes.fromhex(txs[0][2]))[2:] == (0b01, 0b01)
-    assert p.decodificar_comando(bytes.fromhex(txs[1][2]))[2:] == (0b11, 0b11)  # mesclado
+    assert p.decodificar_comando(do_ar(txs[0][2]))[2:] == (0b01, 0b01)
+    assert p.decodificar_comando(do_ar(txs[1][2]))[2:] == (0b11, 0b11)  # mesclado
     a.do_modem(0, "RX", 1, -60, 7, status_hex(seq=1, motivo=3, dout=0b11))
     acks = [d for s, d, _ in a.pub if s == "node/1A2B/cmd/ack"]
     assert [x["resultado"] for x in acks] == ["ok"] and acks[0]["id"] == 5

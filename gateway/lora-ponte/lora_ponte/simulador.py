@@ -15,6 +15,10 @@ Por UDP (como o modem com Wi-Fi):
 
     LORA_CANAIS=udp:127.0.0.1:1700 python -m lora_ponte
     python -m lora_ponte.simulador --udp 127.0.0.1:1700 --nos 3
+
+Os nós virtuais assinam os quadros com a chave de demonstração (ou ``--chave``, a mesma do
+LORA_CHAVE). ``--intruso`` acrescenta um rádio que se passa pelo nó 1111 com outra chave:
+o lora-ponte tem que recusar tudo o que vier dele.
 """
 
 from __future__ import annotations
@@ -29,6 +33,7 @@ from typing import Callable, List, Optional
 
 from . import protocolo as p
 from . import quadro
+from .assinatura import CHAVE_DEMO, Assinatura, AssinaturaInvalida, chave_do_texto
 
 
 class NoVirtual:
@@ -166,8 +171,10 @@ class ModemVirtual:
 
     def __init__(self, escrever: Callable[[bytes], None], n_nos: int = 2,
                  perda: float = 0.0, semente: Optional[int] = None,
-                 periodo_di_s: float = 25.0, relogio: Callable[[], float] = time.monotonic):
+                 periodo_di_s: float = 25.0, relogio: Callable[[], float] = time.monotonic,
+                 chave: bytes = CHAVE_DEMO, intruso: bool = False):
         self._escrever = escrever
+        self._assinatura = Assinatura(chave)
         self._relogio = relogio
         self._rnd = random.Random(semente)
         self.perda = perda
@@ -180,15 +187,23 @@ class ModemVirtual:
         self.nos: List[NoVirtual] = [
             NoVirtual(0x1000 + 0x111 * (i + 1), self._do_no, agora, self._rnd, periodo_di_s)
             for i in range(n_nos)]
+        # Intruso: mesmo id do 1º nó, mesmo protocolo, mas assina com uma chave que não é a da rede
+        self._assinatura_intruso = Assinatura(bytes(16))
+        self.intruso: Optional[NoVirtual] = (
+            NoVirtual(0x1111, self._do_intruso, agora, self._rnd, 8.0) if intruso else None)
         self._escrever(quadro.montar("BOOT", 1, "simulador", f"{p.NET_ID:02X}", 0))
 
-    def _do_no(self, dados: bytes) -> None:
+    def _do_no(self, dados: bytes, assinatura: Optional[Assinatura] = None) -> None:
         if self._rnd.random() < self.perda:                  # pacote perdido no ar
             return
+        dados = (assinatura or self._assinatura).fechar(dados)
         rssi, snr = self._rnd.randint(-95, -50), self._rnd.randint(-3, 10)
         self._escrever(quadro.montar("RX", self.n, rssi, snr, dados.hex().upper()))
         self.n += 1
         self.rx_ok += 1
+
+    def _do_intruso(self, dados: bytes) -> None:
+        self._do_no(dados, self._assinatura_intruso)
 
     def passo(self) -> None:
         agora = self._relogio()
@@ -198,6 +213,8 @@ class ModemVirtual:
                                          self.tx_ok, 0, 0, 0))
         for no in self.nos:
             no.passo(agora)
+        if self.intruso:
+            self.intruso.passo(agora)
 
     def bytes_do_pi(self, dados: bytes) -> None:
         self._buf += dados
@@ -211,6 +228,10 @@ class ModemVirtual:
             ref, dados_tx = campos[1], bytes.fromhex(campos[2])
             self.tx_ok += 1
             self._escrever(quadro.montar("TXOK", ref))
+            try:
+                dados_tx = self._assinatura.abrir(dados_tx)   # o nó real também recusa
+            except AssinaturaInvalida:
+                continue
             if self._rnd.random() >= self.perda:
                 for no in self.nos:
                     no.recebeu(dados_tx)
@@ -227,7 +248,7 @@ def _rodar_pty(link: str, args) -> None:
     os.symlink(caminho, link)
     print(f"serial virtual: {link} -> {caminho}  (LORA_CANAIS=serial:{link})", flush=True)
     modem = ModemVirtual(lambda b: os.write(mestre, b), args.nos, args.perda, args.semente,
-                         args.periodo_di)
+                         args.periodo_di, chave=args.chave, intruso=args.intruso)
     try:
         while True:
             r, _, _ = select.select([mestre], [], [], 0.05)
@@ -245,7 +266,7 @@ def _rodar_udp(destino: str, args) -> None:
     sock.bind(("0.0.0.0", 0))
     print(f"enviando para udp {alvo[0]}:{alvo[1]}", flush=True)
     modem = ModemVirtual(lambda b: sock.sendto(b, alvo), args.nos, args.perda, args.semente,
-                         args.periodo_di)
+                         args.periodo_di, chave=args.chave, intruso=args.intruso)
     while True:
         r, _, _ = select.select([sock], [], [], 0.05)
         if r:
@@ -264,6 +285,10 @@ def main() -> None:
     ap.add_argument("--periodo-di", type=float, default=25.0,
                     help="média de segundos entre mudanças de DI de cada nó")
     ap.add_argument("--semente", type=int, help="semente aleatória (repetível)")
+    ap.add_argument("--chave", type=chave_do_texto, default=CHAVE_DEMO,
+                    help="chave da assinatura (32 dígitos hex, a mesma do LORA_CHAVE)")
+    ap.add_argument("--intruso", action="store_true",
+                    help="acrescenta um rádio sem a chave que se passa pelo nó 1111")
     args = ap.parse_args()
     try:
         if args.pty:

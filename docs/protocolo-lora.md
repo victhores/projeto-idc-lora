@@ -20,7 +20,31 @@ um canal de 125 kHz centrado em 915,0 sai um pouco da faixa liberada.
 Todo pacote termina com CRC-16/CCITT-FALSE (polinômio 0x1021, início 0xFFFF; "123456789" → 0x29B1)
 sobre todos os bytes anteriores.
 
+## Assinatura (no ar, todos os tipos)
+
+No ar, cada pacote leva 4 bytes de assinatura antes do CRC. Sem a chave da rede, ninguém monta um
+STATUS que o Pi aceite nem um COMANDO, ACK ou OTA que o nó aceite.
+
+```
+pacote da tabela abaixo, sem o CRC | assinatura (4) | CRC-16 de tudo antes
+assinatura = HMAC-SHA256(chave, pacote sem o CRC)[0..3]
+```
+
+- **Chave:** 16 bytes, iguais nos nós (`include/chave_lora.h`, fora do git, modelo em
+  `include/chave_lora_exemplo.h`) e no Pi (`LORA_CHAVE` no `/etc/lora-ponte.env`). Sem eles, os dois
+  lados usam a mesma chave de demonstração, que está no GitHub e só serve para teste.
+- **Tamanho no ar** = tamanho da tabela + 4 (STATUS 20, COMANDO 15, ACK 13, OTA 18, INFO 19).
+- **O modem não muda:** ele continua conferindo só o `netId` e o CRC dos 2 últimos bytes.
+- **Quem confere:** o nó, em `lib/protocolo/assinatura.h` (`quadroAbrirAssinado`), e o Pi, em
+  `lora_ponte/assinatura.py`. Quadro recusado não recebe ACK, não vai para o MQTT e soma em
+  `rx_sem_assinatura` no tópico `gateway/enlace`. No nó, aparece no monitor serial.
+- **Limites (prova de conceito):** uma chave para a rede toda, e nenhuma proteção contra repetição
+  (um quadro gravado no ar e retransmitido depois continua valendo). Para fechar isso: chave por nó
+  e um contador dentro da parte assinada.
+
 ## Mensagens
+
+Tamanhos sem a assinatura (é o que as structs de `protocolo.h` têm):
 
 | Tipo | Direção | Tamanho | Corpo |
 | --- | --- | --- | --- |
@@ -75,5 +99,5 @@ todos os tipos) e repassa o quadro inteiro ao Pi em hex, com RSSI e SNR. Formato
 [`enlace-modem-pi.md`](enlace-modem-pi.md). Tópicos MQTT publicados pelo Pi: [`topicos-mqtt.md`](topicos-mqtt.md).
 
 Se o protocolo mudar (`protocolo.h`), atualize também `gateway/lora-ponte/lora_ponte/protocolo.py`.
-O teste `tests/test_contrato_c.py` compila o `.h` e acusa qualquer diferença. O modem só precisa ser
-regravado se mudar o `NET_ID`.
+O teste `tests/test_contrato_c.py` compila o `.h` (e o `assinatura.h`) e acusa qualquer diferença.
+O modem só precisa ser regravado se mudar o `NET_ID`.

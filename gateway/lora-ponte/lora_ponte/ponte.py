@@ -19,6 +19,12 @@ Atualização remota do modem (docs/ota-firmware.md)
 eventos do MSG_INFO do nó), baixa ``gateway-<versao>.bin`` pelo Wi-Fi e reinicia. Quando a
 versão nova manda ``$INFO`` de novo boot, a ponte responde ``$OTAOK`` e ela vira definitiva.
 Andamento em ``idc/<gw>/gateway/ota/estado`` (retido).
+
+Assinatura dos quadros LoRa (lora_ponte/assinatura.py)
+-----------------------------------------------------
+Todo quadro que chega do rádio precisa da assinatura feita com ``LORA_CHAVE``; sem ela é
+descartado (sem ACK, sem MQTT) e conta em ``rx_sem_assinatura`` no ``gateway/enlace``. Todo
+quadro que sai (ACK, COMANDO, OTA) é assinado aqui, antes do ``$TX``.
 """
 
 from __future__ import annotations
@@ -34,6 +40,7 @@ from typing import Callable, Dict, List, Optional, Sequence
 
 from . import protocolo as p
 from . import quadro
+from .assinatura import Assinatura, AssinaturaInvalida
 from .canais import Canal
 from .rede import Rede, agora_iso
 
@@ -59,8 +66,13 @@ class Ponte:
     def __init__(self, canais: Sequence[Canal], publicar: Callable[[str, dict, bool], None],
                  relogio: Callable[[], float] = time.monotonic,
                  reset_cmd: str = "", reset_apos_s: float = 20.0,
-                 fila: Optional[queue.Queue] = None) -> None:
+                 fila: Optional[queue.Queue] = None,
+                 assinatura: Optional[Assinatura] = None) -> None:
         self.canais: List[Canal] = list(canais)
+        # Todo quadro LoRa é assinado (lora_ponte/assinatura.py): sem a chave, não entra nem sai.
+        self.assinatura = assinatura or Assinatura()
+        self.rx_sem_assinatura = 0
+        self._ultimo_aviso_assinatura = -1e9
         self.fila: queue.Queue = fila or queue.Queue()
         self._publicar = publicar
         self._relogio = relogio
@@ -174,6 +186,19 @@ class Ponte:
         self._vistos[n] = None
         if len(self._vistos) > DEDUP_TAMANHO:
             self._vistos.popitem(last=False)
+        try:
+            dados = self.assinatura.abrir(dados)
+        except AssinaturaInvalida as e:
+            # Nó com outra chave, firmware antigo sem assinatura ou alguém tentando se passar
+            # por um nó. Não responde (nem ACK) e não publica nada.
+            self.rx_sem_assinatura += 1
+            agora = self._relogio()
+            if agora - self._ultimo_aviso_assinatura >= 10:
+                self._ultimo_aviso_assinatura = agora
+                quem = f"{int.from_bytes(dados[3:5], 'little'):04X}" if len(dados) >= 5 else "?"
+                log.warning("quadro recusado (%s), diz ser do nó %s, RSSI %d: %d recusado(s) até agora",
+                            e, quem, rssi, self.rx_sem_assinatura)
+            return
         self.rede.quadro_recebido(dados, rssi, snr)
 
     def _hb(self, campos: List[str]) -> None:
@@ -212,6 +237,7 @@ class Ponte:
             self.tx_sem_canal += 1
             log.warning("sem enlace com o modem: quadro de %d bytes não enviado", len(dados))
             return
+        dados = self.assinatura.fechar(dados)
         self._ref = self._ref % 65535 + 1
         self._tx_pendentes[self._ref] = self._relogio()
         if len(self._tx_pendentes) > 64:    # TXOK perdidos não podem acumular
@@ -406,6 +432,7 @@ class Ponte:
             "canais": canais,
             "modem": dict(self.modem),
             "tx_sem_canal": self.tx_sem_canal,
+            "rx_sem_assinatura": self.rx_sem_assinatura,
             "ts": agora_iso(),
         }
 
