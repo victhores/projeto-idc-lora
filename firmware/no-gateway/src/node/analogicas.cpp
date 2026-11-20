@@ -55,8 +55,12 @@ static bool conectar() {
 
 void analogicasInit() {
   // Wire1 = segundo controlador I2C do ESP32-S3. O Wire (0) é da tela.
-  Wire1.begin(PIN_I2C_SDA, PIN_I2C_SCL, 400000);
-  Wire1.setTimeOut(5);   // ms; se o barramento travar, não segura o loop por 50 ms (padrão)
+  // 100 kHz: o ADS aguenta 400 kHz, mas com fios de bancada, módulo solto ou pull-ups fracos
+  // o barramento só fica confiável na velocidade padrão. Cada leitura continua levando < 1 ms.
+  Wire1.begin(PIN_I2C_SDA, PIN_I2C_SCL, 100000);
+  // Timeout de 20 ms: com 5 ms, uma falha no barramento caía no caminho de timeout do driver
+  // I2C do core 3.x, suspeito do "Guru Meditation" visto na bancada (12/11/2026).
+  Wire1.setTimeOut(20);
 
   for (uint8_t i = 0; i < N_AI; i++) valor[i] = AI_ERRO;
   if (!conectar()) falha("nao respondeu no endereco configurado");
