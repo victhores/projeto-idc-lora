@@ -5,15 +5,39 @@
 //  Atualização remota (OTA): o gateway manda MSG_OTA por LoRa, o nó baixa o .bin
 //  pelo Wi-Fi (lib/ota_update) e informa versão e resultado com MSG_INFO.
 //  Guia: docs/ota-firmware.md
+//  Todo quadro LoRa sai e entra assinado (lib/protocolo/assinatura.h): sem a chave da rede,
+//  ninguém se passa por este nó nem aciona as saídas dele pelo ar. Chave em include/chave_lora.h.
 // ============================================================================
 #include <Arduino.h>
 #include <esp_system.h>
 #include <protocolo.h>
+#include <assinatura.h>
 #include <pinos.h>
 #include <radio.h>
 #include <tela.h>
 #include <ota_update.h>
 #include "analogicas.h"
+
+// ---------- Chave da assinatura ----------
+// include/chave_lora.h (fora do git) tem a linha
+//   #define CHAVE_LORA { 0x12, 0x34, ... 16 bytes ... }
+// com os mesmos bytes do LORA_CHAVE do lora-ponte (/etc/lora-ponte.env). Modelo em
+// include/chave_lora_exemplo.h. Sem o arquivo, compila com a chave de demonstração.
+#if __has_include("chave_lora.h")
+#include "chave_lora.h"
+#else
+#warning "Sem include/chave_lora.h: usando a chave de demonstracao (so serve para teste)"
+#define CHAVE_LORA CHAVE_LORA_DEMO
+#endif
+static const uint8_t chaveLora[TAM_CHAVE] = CHAVE_LORA;
+
+// Monta o quadro assinado e transmite. false se o rádio estiver ocupado.
+template <typename T>
+bool enviarAssinado(const T &p) {
+  uint8_t q[tamanhoNoAr<T>()];
+  size_t n = quadroFechar(p, chaveLora, q);
+  return radioEnviar(q, n);
+}
 
 // ---------- Configuração ----------
 // HEARTBEAT_MS e HEARTBEAT_JITTER ficam em protocolo.h (o gateway também usa).
@@ -26,6 +50,7 @@ const uint32_t DEBOUNCE_MS       = 30;
 uint16_t nodeId;
 uint16_t seq = 0;
 uint8_t  estadoDO = 0;            // bits das saídas como estão AGORA nos pinos
+uint32_t rxSemAssinatura = 0;     // quadros do nosso tamanho recusados pela assinatura
 
 // O que foi enviado por último. É contra isso que se decide "mudou?".
 uint8_t  diEnviado = 0;
@@ -176,7 +201,7 @@ void enviarStatus(Motivo motivo, uint8_t di, const uint16_t ai_mv[N_AI]) {
   for (uint8_t i = 0; i < N_AI; i++) p.ai_mv[i] = ai_mv[i];
   selarPacote(p);
 
-  if (!radioEnviar(&p, sizeof(p))) return;  // rádio ocupado: tenta na próxima volta
+  if (!enviarAssinado(p)) return;          // rádio ocupado: tenta na próxima volta
 
   if (motivoPedeAck(motivo)) {
     bool repeticao = esperandoAck && di == diEnviado;
@@ -207,29 +232,30 @@ void enviarStatus(Motivo motivo, uint8_t di, const uint16_t ai_mv[N_AI]) {
 
 void aoReceber(const uint8_t *dados, uint16_t tamanho, int16_t rssi, int8_t snr) {
   // O nó também escuta os STATUS dos outros nós; por isso o filtro rigoroso.
-  if (tamanho == sizeof(PacoteAck)) {
+  // quadroAbrirAssinado confere tamanho, CRC e assinatura: quadro de quem não tem a chave
+  // morre aqui, antes de olhar o conteúdo.
+  if (tamanho == tamanhoNoAr<PacoteAck>()) {
     PacoteAck a;
-    memcpy(&a, dados, sizeof(a));
-    if (!cabecalhoValido(a.cab, MSG_ACK) || a.cab.nodeId != nodeId || !crcValido(a)) return;
+    if (!quadroAbrirAssinado(dados, tamanho, chaveLora, a)) { rxSemAssinatura++; return; }
+    if (!cabecalhoValido(a.cab, MSG_ACK) || a.cab.nodeId != nodeId) return;
     ackRecebido = a.cab.seq;
     temAck = true;
     return;
   }
-  if (tamanho == sizeof(PacoteOta)) {
+  if (tamanho == tamanhoNoAr<PacoteOta>()) {
     PacoteOta o;
-    memcpy(&o, dados, sizeof(o));
-    if (!cabecalhoValido(o.cab, MSG_OTA) || o.cab.nodeId != nodeId || !crcValido(o)) return;
+    if (!quadroAbrirAssinado(dados, tamanho, chaveLora, o)) { rxSemAssinatura++; return; }
+    if (!cabecalhoValido(o.cab, MSG_OTA) || o.cab.nodeId != nodeId) return;
     otaRecebido = o;
     temOta = true;
     return;
   }
-  if (tamanho != sizeof(PacoteComando)) return;
+  if (tamanho != tamanhoNoAr<PacoteComando>()) return;
 
   PacoteComando c;
-  memcpy(&c, dados, sizeof(c));
+  if (!quadroAbrirAssinado(dados, tamanho, chaveLora, c)) { rxSemAssinatura++; return; }
   if (!cabecalhoValido(c.cab, MSG_COMANDO)) return;
   if (c.cab.nodeId != nodeId) return;
-  if (!crcValido(c)) return;
 
   cmdRecebido = c;
   temComando = true;
@@ -252,7 +278,7 @@ bool enviarInfo(uint8_t evento, int16_t erro) {
   p.fw[0] = v.maior; p.fw[1] = v.menor; p.fw[2] = v.correcao;
   p.erro       = erro;
   selarPacote(p);
-  if (!radioEnviar(&p, sizeof(p))) return false;
+  if (!enviarAssinado(p)) return false;
   seqInfo++;
   ultimoInfoMs = millis();
   char t[12];
@@ -442,6 +468,12 @@ void loop() {
   radioProcessar();
   analogicasProcessar();          // antes do 'return': o ADS continua convertendo durante o TX
   if (telaHoraDeAtualizar(250)) desenharTela();
+  static uint32_t recusadosAvisados = 0;
+  if (rxSemAssinatura != recusadosAvisados) {     // contador mexe no callback do rádio
+    recusadosAvisados = rxSemAssinatura;
+    Serial.printf("RX recusado: quadro sem a assinatura da rede (%lu ate agora)\n",
+                  (unsigned long)recusadosAvisados);
+  }
   if (temAck) {
     temAck = false;
     // Vale o ACK de qualquer STATUS desta mudança de DI (do 1º ao último enviado).

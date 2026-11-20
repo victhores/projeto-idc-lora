@@ -10,10 +10,13 @@ from conftest import Relogio
 
 from lora_ponte import protocolo as p
 from lora_ponte import quadro
+from lora_ponte.assinatura import Assinatura
 from lora_ponte.ota_servidor import criar_servidor, listar_versoes
 from lora_ponte.ponte import Ponte
 from lora_ponte.rede import OTA_INSTALAR_S, OTA_RESPOSTA_S, OTA_TENTATIVAS, Rede
 from lora_ponte.simulador import ModemVirtual
+
+ASSIN = Assinatura()
 
 NODE = 0x1A2B
 
@@ -178,7 +181,7 @@ def _tx_ota(canal):
     for linha in canal.escrito:
         campos = quadro.abrir(linha)
         if campos and campos[0] == "TX":
-            dados = bytes.fromhex(campos[2])
+            dados = Assinatura().abrir(bytes.fromhex(campos[2]))
             if p.tipo_de(dados) == p.MSG_OTA:
                 saida.append(p.decodificar_ota(dados))
     return saida
@@ -210,7 +213,8 @@ def test_simulador_faz_a_ota_inteira():
     modem = ModemVirtual(para_pi.append, n_nos=1, semente=3, periodo_di_s=1e9, relogio=rel)
     pub = []
     rede = Rede(lambda s, d, r: pub.append((s, d)),
-                lambda dados: modem.bytes_do_pi(quadro.montar("TX", 1, dados.hex().upper())),
+                lambda dados: modem.bytes_do_pi(
+                    quadro.montar("TX", 1, ASSIN.fechar(dados).hex().upper())),
                 relogio=rel, sorteio=lambda: 0.0)
     no = modem.nos[0]
 
@@ -221,7 +225,7 @@ def test_simulador_faz_a_ota_inteira():
             for linha in para_pi:
                 campos = quadro.abrir(linha.rstrip())
                 if campos and campos[0] == "RX":
-                    rede.quadro_recebido(bytes.fromhex(campos[4]), int(campos[2]),
+                    rede.quadro_recebido(ASSIN.abrir(bytes.fromhex(campos[4])), int(campos[2]),
                                          int(campos[3]))
             para_pi.clear()
             rede.tick()

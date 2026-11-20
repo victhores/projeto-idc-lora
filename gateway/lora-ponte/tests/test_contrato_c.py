@@ -82,3 +82,76 @@ def test_c_e_python_iguais(tmp_path):
     assert linhas[4] == p.montar_info(p.Info(0x1A2B, 4, p.OTA_FALHOU, "1.0.0", -105)).hex().upper()
     assert linhas[5] + "\n" == quadro.montar("RX", 12, -61, 9, "42AB").decode()
     assert linhas[6] == "0"
+
+
+PROGRAMA_ASSINATURA = r"""
+#include <stdio.h>
+#include "protocolo/assinatura.h"
+#include "enlace/quadro.h"
+
+static void hex(const void *d, size_t n) {
+  char s[600]; quadroParaHex((const uint8_t *)d, n, s); printf("%s\n", s);
+}
+
+int main() {
+  const uint8_t demo[TAM_CHAVE] = CHAVE_LORA_DEMO;
+  uint8_t outra[TAM_CHAVE];
+  for (int i = 0; i < TAM_CHAVE; i++) outra[i] = (uint8_t)(0x10 + i);
+  uint8_t q[64];
+
+  PacoteStatus st = {};
+  st.cab.netId = NET_ID; st.cab.versao = PROTO_VERSAO; st.cab.tipo = MSG_STATUS;
+  st.cab.nodeId = 0x1A2B; st.cab.seq = 513; st.motivo = MOT_MUDANCA_DI;
+  st.di = 5; st.dout = 2; st.ai_mv[0] = 4950; st.ai_mv[1] = AI_ERRO;
+  selarPacote(st);
+  size_t n = quadroFechar(st, demo, q); hex(q, n);
+
+  PacoteComando c = {};
+  c.cab.netId = NET_ID; c.cab.versao = PROTO_VERSAO; c.cab.tipo = MSG_COMANDO;
+  c.cab.nodeId = 0x1234; c.cab.seq = 9; c.mascara = 3; c.valor = 1;
+  n = quadroFechar(c, outra, q); hex(q, n);
+
+  // Abre o quadro do Python (vem pela entrada padrão em hex), devolve a struct de sempre
+  char linha[200]; uint8_t b[64]; size_t nb = 0;
+  if (!fgets(linha, sizeof linha, stdin)) return 1;
+  for (char *p = linha; p[0] && p[1] && p[0] != '\n'; p += 2) { unsigned v; sscanf(p, "%2x", &v); b[nb++] = v; }
+  PacoteAck a = {};
+  printf("%d\n", quadroAbrirAssinado(b, nb, demo, a) ? 1 : 0);
+  hex(&a, sizeof a);
+  printf("%d\n", quadroAbrirAssinado(b, nb, outra, a) ? 1 : 0);   // chave errada -> 0
+  b[4] ^= 1;                                                       // muda um bit do nodeId
+  printf("%d\n", quadroAbrirAssinado(b, nb, demo, a) ? 1 : 0);     // -> 0 (CRC)
+
+  // SHA-256 com mais de um bloco de 64 bytes
+  uint8_t longo[150], tag[TAM_ASSINATURA];
+  for (int i = 0; i < 150; i++) longo[i] = (uint8_t)i;
+  assinaturaCalcular(demo, longo, sizeof longo, tag); hex(tag, sizeof tag);
+  return 0;
+}
+"""
+
+
+@pytest.mark.skipif(shutil.which("g++") is None, reason="sem g++")
+def test_assinatura_c_e_python_iguais(tmp_path):
+    from lora_ponte.assinatura import CHAVE_DEMO, Assinatura, calcular
+
+    fonte = tmp_path / "assinatura.cpp"
+    fonte.write_text(PROGRAMA_ASSINATURA)
+    exe = tmp_path / "assinatura"
+    subprocess.run(["g++", "-std=c++11", "-Wall", "-Werror", "-I", LIB, str(fonte), "-o", str(exe)],
+                   check=True)
+    outra = bytes(range(0x10, 0x20))
+    ack = p.montar_ack(0x1A2B, 77)
+    entrada = Assinatura().fechar(ack).hex().upper() + "\n"
+    saida = subprocess.run([str(exe)], input=entrada, check=True, capture_output=True,
+                           text=True).stdout
+    linhas = saida.splitlines()
+
+    st = p.montar_status(p.Status(0x1A2B, 513, p.MOT_MUDANCA_DI, 5, 2, [4950, None]))
+    assert linhas[0] == Assinatura().fechar(st).hex().upper()
+    assert linhas[1] == Assinatura(outra).fechar(p.montar_comando(0x1234, 9, 3, 1)).hex().upper()
+    assert linhas[2] == "1"                       # C abre o que o Python assinou
+    assert linhas[3] == ack.hex().upper()         # e devolve o pacote de sempre
+    assert linhas[4] == "0"
+    assert linhas[5] == "0"
+    assert linhas[6] == calcular(CHAVE_DEMO, bytes(range(150))).hex().upper()

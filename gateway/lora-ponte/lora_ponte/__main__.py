@@ -11,6 +11,7 @@ from . import __version__
 from .canais import criar_canal
 from .config import Config, ler_arquivo_env
 from .mqtt import ClienteMqtt
+from .assinatura import CHAVE_DEMO, Assinatura, chave_do_texto
 from .ota_servidor import iniciar_em_thread
 from .ponte import Ponte
 
@@ -27,9 +28,16 @@ def main() -> None:
     log.info("lora-ponte %s | gateway %s | canais %s | MQTT %s:%d", __version__,
              cfg.gateway_id, ", ".join(cfg.canais), cfg.mqtt_host, cfg.mqtt_porta)
 
+    if cfg.chave:
+        chave = chave_do_texto(cfg.chave)
+    else:
+        chave = CHAVE_DEMO
+        log.warning("LORA_CHAVE vazia: usando a chave de demonstração, que está no GitHub. "
+                    "Defina a sua em /etc/lora-ponte.env e no include/chave_lora.h dos nós.")
+
     canais = [criar_canal(c, cfg.baud) for c in cfg.canais]
     ponte = Ponte(canais, publicar=lambda *a: None, reset_cmd=cfg.reset_cmd,
-                  reset_apos_s=cfg.reset_apos_s)
+                  reset_apos_s=cfg.reset_apos_s, assinatura=Assinatura(chave))
     mqtt = ClienteMqtt(cfg.mqtt_host, cfg.mqtt_porta, cfg.mqtt_usuario, cfg.mqtt_senha,
                        cfg.prefixo, ponte.fila)
     ponte.ligar_mqtt(mqtt.publicar)

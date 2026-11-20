@@ -26,7 +26,8 @@ Guia completo (fiação, UART do Pi, instalação, Node-RED, acesso remoto):
 | `lora_ponte/canais.py` | Serial e UDP, cada um numa thread, com reconexão |
 | `lora_ponte/ponte.py` | Junta tudo; heartbeat, escolha de canal, alarme, reset do modem |
 | `lora_ponte/mqtt.py` | Cliente MQTT com LWT e reconexão |
-| `lora_ponte/simulador.py` | Modem + nós virtuais para testar sem placas |
+| `lora_ponte/assinatura.py` | Assinatura dos quadros LoRa (HMAC com `LORA_CHAVE`): confere o que chega, assina o que sai |
+| `lora_ponte/simulador.py` | Modem + nós virtuais para testar sem placas (`--intruso`: rádio sem a chave se passando pelo nó 1111) |
 | `instalar.sh`, `systemd/`, `lora-ponte.env.example` | Instalação no Pi |
 | `tests/` | Testes (`python -m pytest tests`), inclusive C × Python e ponta a ponta com o simulador |
 

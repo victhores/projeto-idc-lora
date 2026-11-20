@@ -13,6 +13,7 @@
 | MODEM_RESET_APOS_S  | 20                  | Segundos sem enlace antes de rodar o MODEM_RESET_CMD |
 | OTA_PORTA           | 8070                | Porta do servidor de firmware do nó (0 = desligado) |
 | OTA_PASTA           | /var/lib/lora-ponte/firmware | Pasta com os node-x.y.z.bin |
+| LORA_CHAVE          | (chave de demonstração) | Chave da assinatura dos quadros LoRa: 32 dígitos hex, a mesma do include/chave_lora.h dos nós |
 | LOG_LEVEL           | INFO                | DEBUG mostra cada linha do enlace |
 """
 
@@ -37,6 +38,7 @@ class Config:
     ota_porta: int = 8070
     ota_pasta: str = "/var/lib/lora-ponte/firmware"
     log_level: str = "INFO"
+    chave: str = ""            # vazio = CHAVE_DEMO (avisa no log)
 
     @property
     def prefixo(self) -> str:
@@ -60,6 +62,7 @@ class Config:
             ota_porta=int(e.get("OTA_PORTA", "8070")),
             ota_pasta=e.get("OTA_PASTA", "/var/lib/lora-ponte/firmware"),
             log_level=e.get("LOG_LEVEL", "INFO").upper(),
+            chave=e.get("LORA_CHAVE", ""),
         )
 
 
