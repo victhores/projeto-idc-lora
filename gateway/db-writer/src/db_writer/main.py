@@ -7,6 +7,9 @@ PGDATABASE).
 
 Sessao MQTT persistente (clean_session=False, QoS 1): se o db-writer cair, o broker
 guarda as mensagens e entrega quando ele voltar.
+
+Aprovacao de nos: um no novo (primeira telemetria) e cadastrado como 'pendente' e nada
+dele e gravado ate alguem aprovar pelo dashboard (no.situacao = 'aprovado').
 """
 
 from __future__ import annotations
@@ -39,7 +42,17 @@ SUBSCRIPTIONS = [
 ]
 
 SQL_GATEWAY = "INSERT INTO gateway (id) VALUES (%s) ON CONFLICT DO NOTHING"
-SQL_NO = "INSERT INTO no (gateway_id, id) VALUES (%s, %s) ON CONFLICT DO NOTHING"
+# No novo entra como 'pendente' (padrao da coluna): os dados dele so sao gravados depois de
+# aprovado no dashboard. So a telemetria cadastra no novo: e a prova de que o no existe no
+# radio (um cmd/ack, por exemplo, pode vir de um comando mandado para um id inventado).
+SQL_NO_NOVO = "INSERT INTO no (gateway_id, id) VALUES (%(gw)s, %(no)s) ON CONFLICT DO NOTHING"
+SQL_NO_VISTO = """
+    UPDATE no SET visto_em = now(), ultimo_rssi = coalesce(%(rssi)s, ultimo_rssi)
+    WHERE gateway_id = %(gw)s AND id = %(no)s
+    RETURNING situacao
+"""
+SQL_NO_SITUACAO = "SELECT situacao FROM no WHERE gateway_id = %(gw)s AND id = %(no)s"
+APROVADO = "aprovado"
 # telemetry e diag sao retidos: a mesma mensagem volta a cada reconexao e a chave descarta.
 SQL_TELEMETRIA = """
     INSERT INTO telemetria (ts, gateway_id, no_id, seq, motivo, di1, di2, di3, di4, do1, do2,
@@ -126,23 +139,39 @@ class Writer:
         if not statements:
             return
 
-        # Cadastra gateway e no antes, para a chave estrangeira aceitar no novo (RNF11).
-        prefix = [(SQL_GATEWAY, (t.gateway_id,))]
-        if t.no_id is not None:
-            prefix.append((SQL_NO, (t.gateway_id, t.no_id)))
-
         for attempt in (1, 2):
             if self.conn is None or self.conn.closed:
                 self.conn = self.connect_db()
             try:
                 with self.conn.transaction():
-                    for sql, params in prefix + statements:
+                    self.conn.execute(SQL_GATEWAY, (t.gateway_id,))
+                    if t.no_id is not None and not self.no_aprovado(t, payload):
+                        return
+                    for sql, params in statements:
                         self.conn.execute(sql, params)
                 return
             except psycopg.OperationalError as exc:
                 log.warning("Falha ao gravar (tentativa %d): %s", attempt, exc)
                 self.conn = None
         log.error("Mensagem perdida apos 2 tentativas: %s %s", t, payload)
+
+    def no_aprovado(self, t: Topic, payload: dict) -> bool:
+        """Cadastra o no se for novo (como pendente) e diz se os dados dele podem ser gravados."""
+        ids = {"gw": t.gateway_id, "no": t.no_id}
+        if t.kind == "telemetry":
+            novo = self.conn.execute(SQL_NO_NOVO, ids).rowcount == 1
+            row = self.conn.execute(SQL_NO_VISTO, {**ids, "rssi": payload.get("rssi")}).fetchone()
+            if novo:
+                log.warning("No novo %s/%s detectado: aguardando aprovacao no dashboard",
+                            t.gateway_id, t.no_id)
+        else:
+            row = self.conn.execute(SQL_NO_SITUACAO, ids).fetchone()
+        situacao = row[0] if row else None
+        if situacao != APROVADO:
+            log.debug("Ignorado (%s, no %s/%s %s)", t.kind, t.gateway_id, t.no_id,
+                      situacao or "desconhecido")
+            return False
+        return True
 
     def on_connect(self, client, userdata, flags, reason_code, properties) -> None:
         if reason_code.is_failure:

@@ -7,7 +7,7 @@ banco: [`guia-banco-de-dados.md`](guia-banco-de-dados.md). Telas: [`guia-dashboa
 
 ```
 modem LoRa ──> lora-ponte ──MQTT──> Mosquitto ──> db-writer ──INSERT──> PostgreSQL
-                                        │                                   │ SELECT / UPDATE do cadastro
+                                        │                                   │ SELECT / aprovação de nós
                                         └────── ao vivo e comandos ──> Node-RED + FlowFuse Dashboard
 ```
 
@@ -16,6 +16,7 @@ modem LoRa ──> lora-ponte ──MQTT──> Mosquitto ──> db-writer ─�
 | Schema: tabelas, gatilho, funções e views | [`gateway/db/01-schema.sql`](../gateway/db/01-schema.sql) |
 | Cadastro de exemplo (nó `1111`, antigo `tags.json`) | [`gateway/db/02-exemplo.sql`](../gateway/db/02-exemplo.sql) |
 | Usuário `dashboard` e permissões | [`gateway/db/03-usuario-dashboard.sh`](../gateway/db/03-usuario-dashboard.sh) |
+| Migrações para banco já existente | [`gateway/db/migracoes/`](../gateway/db/migracoes/) |
 | Gravação MQTT → banco | [`gateway/db-writer/`](../gateway/db-writer/) |
 | Formato das mensagens (contrato de entrada) | [`topicos-mqtt.md`](topicos-mqtt.md) |
 | Dados de teste sem placas | simulador do `lora-ponte` ([guia do Pi, seção 10](gateway-raspberry-pi.md)) |
@@ -59,6 +60,10 @@ erDiagram
         text descricao
         boolean habilitado
         integer periodo_s
+        text situacao
+        timestamptz decidido_em
+        timestamptz visto_em
+        smallint ultimo_rssi
     }
     canal {
         text gateway_id PK, FK
@@ -123,8 +128,8 @@ erDiagram
 | Tabela | Uma linha por | Origem (MQTT, publicado pelo `lora-ponte`) |
 | --- | --- | --- |
 | `gateway` | gateway | criado pelo db-writer na primeira mensagem |
-| `no` | nó (`id` = nodeId de 4 dígitos hex, ex.: `1A2B`) | criado pelo db-writer na primeira mensagem do nó (RNF11); nome e descrição pelo dashboard (RF12) |
-| `canal` | canal de um nó (8 por nó) | gatilho `no_cria_canais` ao criar o nó; nome, unidade e escala pelo dashboard (RF11, RF12) |
+| `no` | nó (`id` = nodeId de 4 dígitos hex, ex.: `1A2B`) | criado pelo db-writer na primeira **telemetria** do nó (RNF11), como `pendente`; aprovado ou rejeitado pelo dashboard (ver [Aprovação de nós](#aprovação-de-nós)) |
+| `canal` | canal de um nó (8 por nó) | gatilho `no_cria_canais` ao criar o nó; nome, unidade e escala só pelo administrador do banco (SQL) |
 | `telemetria` | STATUS do nó (~10 s, ou na hora quando DI/AI mudam) | `idc/<gw>/node/<id>/telemetry` |
 | `status_no` | mudança de online/offline | `idc/<gw>/node/<id>/status` |
 | `diag_no` | contadores do nó a cada 60 s | `idc/<gw>/node/<id>/diag` |
@@ -135,7 +140,25 @@ erDiagram
 Os canais são numerados a partir de 1, como na tela do nó e no tópico `cmd/do/<n>`: `di1`…`di4`,
 `do1`, `do2`, `ai1`, `ai2`. No JSON, `di[0]` é o `di1`.
 
+### Aprovação de nós
+
+Nenhum nó desconhecido entra no histórico sem autorização:
+
+| Situação (`no.situacao`) | Como chega nela | O db-writer grava os dados? | Aparece nas telas? |
+| --- | --- | --- | --- |
+| `pendente` | sozinho, na primeira telemetria de um nodeId novo | **não** (só atualiza `visto_em` e `ultimo_rssi`) | só na página *Aprovação de nós* |
+| `aprovado` | botão *Aprovar* no dashboard | sim: telemetria, status, diag e cmd/ack | em todas |
+| `rejeitado` | botão *Rejeitar* no dashboard | não, e não volta a aparecer como pendente | só na lista de decididos |
+
+- Só a **telemetria** cadastra nó novo: é a prova de que o nó existe no rádio. `status`, `diag` e
+  `cmd/ack` de um id desconhecido são ignorados (um `cmd` mandado para um id inventado não cria nó).
+- O botão *Voltar para aguardando* desfaz uma decisão: o nó volta a `pendente` e para de ter dados gravados.
+- O que chegou enquanto o nó estava pendente **não é recuperado**: a gravação começa na aprovação.
+- Tópicos do gateway (`gateway/status`, `gateway/enlace`) não dependem de aprovação.
+
 ### Views (consultas prontas para as telas)
+
+Todas mostram **só nós aprovados**.
 
 | View | Uma linha por | Usada para |
 | --- | --- | --- |
@@ -169,20 +192,22 @@ linha de telemetria; `valor_eng(bruto, canal)` converte mV para a unidade do can
 | Pode | Não pode |
 | --- | --- |
 | `SELECT` em todas as tabelas e views | inserir ou apagar qualquer coisa |
-| `UPDATE` de `nome`, `descricao`, `habilitado`, `periodo_s` em `no` | mudar chaves ou o `tipo` de um canal |
-| `UPDATE` de `nome`, `descricao`, `unidade`, escala e `escrita` em `canal` | alterar telemetria, status ou diagnóstico |
+| `UPDATE` de `situacao` e `decidido_em` em `no` (aprovar/rejeitar) | editar nome, descrição ou qualquer coisa de `canal` |
+| | alterar telemetria, status ou diagnóstico |
 
 Comandos de saída **não** passam pelo banco: o dashboard publica no MQTT (`cmd/do/<n>`) e o
 `lora-ponte` responde em `cmd/ack`, que o db-writer grava.
 
 ### Regras
 
-- **Valores brutos.** A escala fica em `canal`. Mudar a escala (RF12) não estraga o histórico: a view reconverte.
+- **Valores brutos.** A escala fica em `canal`. Mudar a escala não estraga o histórico: a view reconverte.
 - **Horário com fuso.** `timestamptz` guarda o instante exato; o dashboard mostra no horário de Brasília.
 - **Sem duplicados.** `telemetry` e `diag` são retidos no broker e chegam de novo a cada reconexão; a
   chave `(gateway_id, no_id, ts)` descarta a repetição.
 - **Estados só quando mudam.** `status_no`, `status_gateway` e `status_enlace` guardam transições, não repetições.
-- **Nó novo aparece sozinho**, com 8 canais de nome padrão (DI1…AI2), até alguém renomear pelo dashboard.
+- **Nó novo aparece sozinho, mas pendente**, com 8 canais de nome padrão (DI1…AI2). Os dados só são
+  gravados depois de aprovado pelo dashboard. Nomes de nó e canal não são editados pelo dashboard;
+  se precisar, o administrador muda por SQL (exemplo nas consultas abaixo).
 - **Mudança no schema** (renomear ou apagar coluna, tabela ou view) precisa de aprovação do Bruno,
   como já vale para o protocolo e os tópicos MQTT. Mudança no formato do MQTT precisa de aprovação do Lucas.
 
@@ -216,7 +241,13 @@ FROM (SELECT no_id, ts, ts - lag(ts) OVER (PARTITION BY no_id ORDER BY ts) AS in
       FROM telemetria WHERE ts > now() - interval '1 hour') x
 WHERE intervalo > interval '30 seconds';
 
--- Renomear um canal (o que a tela de cadastro faz, RF12)
+-- Nós aguardando aprovação
+SELECT id, criado_em AS primeiro_contato, visto_em, ultimo_rssi FROM no WHERE situacao = 'pendente';
+
+-- Aprovar um nó (o que o botão Aprovar faz; o usuário dashboard pode)
+UPDATE no SET situacao = 'aprovado', decidido_em = now() WHERE gateway_id = 'gw1' AND id = '1A2B';
+
+-- Renomear um canal (só o administrador, POSTGRES_USER; não há tela para isso)
 UPDATE canal SET nome = 'Bomba', unidade = NULL
 WHERE gateway_id = 'gw1' AND no_id = '1111' AND canal = 'di3';
 ```
@@ -242,8 +273,20 @@ docker volume rm gateway_postgres-data
 docker compose up -d postgres db-writer
 ```
 
-Com o banco já em uso, mudanças no schema são feitas com `ALTER TABLE` / `CREATE OR REPLACE VIEW`
-e **copiadas para o `01-schema.sql`**, para quem subir do zero ter o mesmo banco.
+Com o banco já em uso, mudanças no schema vão num arquivo de `gateway/db/migracoes/` (com
+`ALTER TABLE` / `CREATE OR REPLACE VIEW`, que possa rodar mais de uma vez) **e também no
+`01-schema.sql`**, para quem subir do zero ter o mesmo banco. O Postgres ignora a pasta
+`migracoes/` na primeira subida; ela é aplicada à mão:
+
+```bash
+cd gateway
+docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+  < db/migracoes/001-aprovacao-de-nos.sql
+```
+
+| Migração | O que faz |
+| --- | --- |
+| `001-aprovacao-de-nos.sql` | aprovação de nós (`no.situacao`); views só com aprovados; `dashboard` só aprova/rejeita. Os nós que já existiam ficam `pendente` |
 
 ## Pendências
 

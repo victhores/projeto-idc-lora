@@ -10,8 +10,9 @@ Roteiro de estudo da parte de banco, do básico ao que se faz no dia a dia. Cada
    **`lora-ponte`** publica um JSON no MQTT (`idc/gw1/node/1A2B/telemetry`).
 2. O **db-writer** (Python) está inscrito nesse tópico. Ele recebe o JSON, confere, e faz um `INSERT`
    na tabela `telemetria`.
-3. Se o nó for novo, o db-writer cadastra antes em `no`, e um **gatilho** do banco cria os 8 canais
-   dele em `canal`.
+3. Se o nó for novo, o db-writer cadastra antes em `no` como **pendente**, e um **gatilho** do banco
+   cria os 8 canais dele em `canal`. Enquanto ninguém aprovar o nó no dashboard, os dados dele não
+   são gravados.
 4. O **Node-RED** pergunta ao banco a cada poucos segundos (`SELECT` nas **views**) e desenha as telas
    do FlowFuse Dashboard.
 
@@ -150,7 +151,7 @@ WHERE n.id = '1111';
 
 Um **gatilho** roda uma função quando algo acontece numa tabela. O nosso, `no_cria_canais`, roda
 depois de cada `INSERT` em `no` e cria os 8 canais com nomes padrão (DI1…DI4, DO1, DO2, AI1, AI2).
-Assim um nó novo já aparece no dashboard sem ninguém cadastrar nada (RNF11).
+Assim um nó novo já aparece no dashboard, para aprovação, sem ninguém cadastrar nada (RNF11).
 
 **Experimente** (dentro de uma transação, para desfazer no final):
 
@@ -211,13 +212,13 @@ WHERE no_id = '1111' AND canal = 'ai1' ORDER BY ts DESC LIMIT 3;
 ROLLBACK;
 ```
 
-É por isso que gravamos o valor bruto (mV): o cadastro é editável (RF12) e o histórico continua certo.
+É por isso que gravamos o valor bruto (mV): a escala pode mudar e o histórico continua certo.
 
 ## 8. Usuários e permissões (segurança)
 
-O Node-RED não usa o usuário administrador. Ele usa `dashboard`, que **lê tudo** mas **só altera
-nome, descrição, unidade e escala** do cadastro. Se alguém invadir o dashboard, não consegue apagar
-o histórico.
+O Node-RED não usa o usuário administrador. Ele usa `dashboard`, que **lê tudo** mas **só pode
+aprovar ou rejeitar nós** (colunas `situacao` e `decidido_em` de `no`). Se alguém invadir o
+dashboard, não consegue apagar o histórico nem mexer no cadastro.
 
 **Experimente** (sair do psql e entrar como `dashboard`; senha `DASHBOARD_DB_PASSWORD` do `.env`):
 
@@ -226,8 +227,9 @@ docker compose exec postgres psql -h localhost -U dashboard -d historico
 ```
 
 ```sql
-UPDATE canal SET nome = 'Bomba' WHERE no_id = '1111' AND canal = 'di3';   -- permitido
-DELETE FROM telemetria;                                                    -- ERROR: permission denied
+UPDATE no SET situacao = 'aprovado', decidido_em = now() WHERE id = '1111'; -- permitido
+UPDATE canal SET nome = 'Bomba' WHERE no_id = '1111' AND canal = 'di3';    -- ERROR: permission denied
+DELETE FROM telemetria;                                                     -- ERROR: permission denied
 ```
 
 As permissões estão em `gateway/db/03-usuario-dashboard.sh` (`GRANT`).
@@ -239,7 +241,9 @@ O fluxo está desenhado em BPMN em [`modelos/gravacao-db-writer.bpmn`](modelos/g
 
 1. Lê o tópico para saber gateway, nó e tipo de mensagem.
 2. Ignora JSON inválido (registra aviso no log) e tópicos que não são gravados (ex.: `cmd`).
-3. Numa **transação**: cadastra gateway e nó se forem novos, depois grava conforme o tópico:
+3. Numa **transação**: cadastra o gateway se for novo e, se a mensagem for telemetria de um nó novo,
+   cadastra o nó como `pendente`. Se o nó não estiver `aprovado`, para aqui (não grava nada dele).
+   Senão, grava conforme o tópico:
 
 | Tópico | Tabela |
 | --- | --- |

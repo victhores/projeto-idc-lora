@@ -1,6 +1,8 @@
 -- Cadastro de exemplo (o mesmo do antigo cloud/node-red/tags.json), no no 1111:
 -- o primeiro no virtual do simulador do lora-ponte. Com placas reais, use o nodeId da tela do no.
 -- O no ganha os canais padrao pelo gatilho e depois recebe nomes e escala proprios.
+-- Ele entra como 'pendente', como qualquer no: para ver os dados do simulador, aprove o 1111
+-- na tela "Aprovação de nós" do dashboard.
 
 INSERT INTO gateway (id, descricao) VALUES ('gw1', 'Gateway do laboratório');
 

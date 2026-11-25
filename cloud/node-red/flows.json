@@ -150,10 +150,10 @@
     {
         "id": "d0d0d0d000000103",
         "type": "ui-page",
-        "name": "Cadastro",
+        "name": "Aprovação de nós",
         "ui": "d0d0d0d000000001",
-        "path": "/cadastro",
-        "icon": "pencil",
+        "path": "/aprovacao",
+        "icon": "shield-check",
         "layout": "grid",
         "theme": "d0d0d0d000000002",
         "breakpoints": [
@@ -267,9 +267,9 @@
     {
         "id": "d0d0d0d000000206",
         "type": "ui-group",
-        "name": "Editar canal",
+        "name": "Aguardando aprovação",
         "page": "d0d0d0d000000103",
-        "width": "4",
+        "width": "12",
         "height": "1",
         "order": 1,
         "showTitle": true,
@@ -283,9 +283,9 @@
     {
         "id": "d0d0d0d000000207",
         "type": "ui-group",
-        "name": "Canais cadastrados",
+        "name": "Nós já decididos",
         "page": "d0d0d0d000000103",
-        "width": "8",
+        "width": "12",
         "height": "1",
         "order": 2,
         "showTitle": true,
@@ -377,7 +377,7 @@
         "group": "d0d0d0d000000201",
         "name": "tabela estado",
         "label": "",
-        "order": 1,
+        "order": 2,
         "width": 0,
         "height": 0,
         "maxrows": 0,
@@ -519,7 +519,7 @@
             ]
         ],
         "name": "nós cadastrados",
-        "query": "SELECT id, coalesce(nome, '') AS nome FROM no ORDER BY id;",
+        "query": "SELECT id, coalesce(nome, '') AS nome FROM no WHERE situacao = 'aprovado' ORDER BY id;",
         "postgreSQLConfig": "c0ffee0000000001",
         "split": false,
         "rowsPerMsg": 1,
@@ -537,7 +537,7 @@
             ]
         ],
         "name": "montar opções",
-        "func": "const nos = msg.payload;\nif (!flow.get('no_selecionado') && nos.length) flow.set('no_selecionado', nos[0].id);\nmsg.options = nos.map(r => ({ label: r.nome ? `${r.id} – ${r.nome}` : r.id, value: r.id }));\nmsg.payload = flow.get('no_selecionado');\nreturn msg;",
+        "func": "const nos = msg.payload;\nlet sel = flow.get('no_selecionado');\nif (!nos.some(r => r.id === sel)) {\n    sel = nos.length ? nos[0].id : null;\n    flow.set('no_selecionado', sel);\n}\nmsg.options = nos.map(r => ({ label: r.nome ? `${r.id} — ${r.nome}` : r.id, value: r.id }));\nmsg.payload = sel;\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -840,154 +840,11 @@
         "interpolation": "linear"
     },
     {
-        "id": "b0001a0000000000",
-        "type": "comment",
-        "z": "a1b2c3d4e5f60001",
-        "x": 310,
-        "y": 520,
-        "wires": [
-            []
-        ],
-        "name": "Cadastro: editar nome, unidade e descrição de um canal (RF12)",
-        "info": "O usuário 'dashboard' só tem permissão de UPDATE em colunas de no e canal."
-    },
-    {
-        "id": "b0001b0000000000",
-        "type": "ui-form",
-        "z": "a1b2c3d4e5f60001",
-        "x": 150,
-        "y": 570,
-        "wires": [
-            [
-                "b0001c0000000000"
-            ]
-        ],
-        "name": "editar canal",
-        "group": "d0d0d0d000000206",
-        "label": "",
-        "order": 1,
-        "width": "0",
-        "height": "0",
-        "options": [
-            {
-                "label": "Nó (ex.: 1111)",
-                "key": "no",
-                "type": "text",
-                "required": true,
-                "rows": null
-            },
-            {
-                "label": "Canal (di1..di4, do1, do2, ai1, ai2)",
-                "key": "canal",
-                "type": "text",
-                "required": true,
-                "rows": null
-            },
-            {
-                "label": "Nome",
-                "key": "nome",
-                "type": "text",
-                "required": true,
-                "rows": null
-            },
-            {
-                "label": "Unidade",
-                "key": "unidade",
-                "type": "text",
-                "required": false,
-                "rows": null
-            },
-            {
-                "label": "Descrição",
-                "key": "descricao",
-                "type": "text",
-                "required": false,
-                "rows": null
-            }
-        ],
-        "formValue": {
-            "no": "",
-            "canal": "",
-            "nome": "",
-            "unidade": "",
-            "descricao": ""
-        },
-        "payload": "",
-        "submit": "Salvar",
-        "cancel": "Limpar",
-        "resetOnSubmit": false,
-        "topic": "topic",
-        "topicType": "msg",
-        "splitLayout": "",
-        "className": "",
-        "passthru": false,
-        "dropdownOptions": []
-    },
-    {
-        "id": "b0001c0000000000",
-        "type": "function",
-        "z": "a1b2c3d4e5f60001",
-        "x": 360,
-        "y": 570,
-        "wires": [
-            [
-                "b0001d0000000000"
-            ]
-        ],
-        "name": "montar UPDATE",
-        "func": "const f = msg.payload;\nmsg.params = [env.get('GATEWAY_ID') || 'gw1', String(f.no).trim().toUpperCase(), String(f.canal).trim().toLowerCase(),\n              f.nome, f.unidade || '', f.descricao || ''];\nreturn msg;",
-        "outputs": 1,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": []
-    },
-    {
-        "id": "b0001d0000000000",
-        "type": "postgresql",
-        "z": "a1b2c3d4e5f60001",
-        "x": 560,
-        "y": 570,
-        "wires": [
-            [
-                "b0001e0000000000"
-            ]
-        ],
-        "name": "UPDATE canal",
-        "query": "UPDATE canal\n   SET nome = $4, unidade = NULLIF($5, ''), descricao = NULLIF($6, '')\n WHERE gateway_id = $1 AND no_id = $2 AND canal = $3\nRETURNING canal;",
-        "postgreSQLConfig": "c0ffee0000000001",
-        "split": false,
-        "rowsPerMsg": 1,
-        "outputs": 1
-    },
-    {
-        "id": "b0001e0000000000",
-        "type": "function",
-        "z": "a1b2c3d4e5f60001",
-        "x": 760,
-        "y": 570,
-        "wires": [
-            [
-                "b0001f0000000000",
-                "b000230000000000"
-            ]
-        ],
-        "name": "resultado",
-        "func": "msg.payload = msg.payload.length ? 'Canal atualizado.' : 'Canal não encontrado: confira o nó e o canal.';\nreturn msg;",
-        "outputs": 1,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": []
-    },
-    {
         "id": "b0001f0000000000",
         "type": "ui-notification",
         "z": "a1b2c3d4e5f60001",
-        "x": 970,
-        "y": 570,
+        "x": 1060,
+        "y": 760,
         "wires": [],
         "ui": "d0d0d0d000000001",
         "position": "top right",
@@ -1009,7 +866,7 @@
         "type": "catch",
         "z": "a1b2c3d4e5f60001",
         "x": 560,
-        "y": 620,
+        "y": 840,
         "wires": [
             [
                 "b000210000000000"
@@ -1024,7 +881,7 @@
         "type": "function",
         "z": "a1b2c3d4e5f60001",
         "x": 760,
-        "y": 620,
+        "y": 840,
         "wires": [
             [
                 "b0001f0000000000"
@@ -1040,55 +897,127 @@
         "libs": []
     },
     {
-        "id": "b000220000000000",
+        "id": "c000010000000000",
+        "type": "comment",
+        "z": "a1b2c3d4e5f60001",
+        "x": 290,
+        "y": 520,
+        "wires": [
+            []
+        ],
+        "name": "Aprovação de nós: só nós aprovados têm os dados gravados",
+        "info": "O db-writer cadastra sozinho todo nó que manda telemetria, como 'pendente', e só grava os dados dele depois de aprovado aqui.\nO usuário 'dashboard' do banco só pode mudar no.situacao e no.decidido_em."
+    },
+    {
+        "id": "c000020000000000",
         "type": "inject",
         "z": "a1b2c3d4e5f60001",
         "x": 130,
-        "y": 680,
+        "y": 580,
         "wires": [
             [
-                "b000230000000000"
+                "c000030000000000"
             ]
         ],
-        "name": "a cada 30 s",
+        "name": "a cada 5 s",
         "props": [],
-        "repeat": "30",
+        "repeat": "5",
         "crontab": "",
         "once": true,
         "onceDelay": "2",
         "topic": ""
     },
     {
-        "id": "b000230000000000",
+        "id": "c000030000000000",
         "type": "postgresql",
         "z": "a1b2c3d4e5f60001",
-        "x": 360,
-        "y": 680,
+        "x": 340,
+        "y": 580,
         "wires": [
             [
-                "b000240000000000"
+                "c000040000000000"
             ]
         ],
-        "name": "canais cadastrados",
-        "query": "SELECT no_id, canal, nome, unidade, descricao\nFROM canal\nORDER BY no_id, canal;",
+        "name": "nós no cadastro",
+        "query": "SELECT id, situacao, criado_em, visto_em, ultimo_rssi, decidido_em\nFROM no\nORDER BY id;",
         "postgreSQLConfig": "c0ffee0000000001",
         "split": false,
         "rowsPerMsg": 1,
         "outputs": 1
     },
     {
-        "id": "b000240000000000",
+        "id": "c000040000000000",
         "type": "function",
         "z": "a1b2c3d4e5f60001",
-        "x": 570,
-        "y": 680,
+        "x": 560,
+        "y": 580,
         "wires": [
             [
-                "b000250000000000"
+                "c000050000000000"
+            ],
+            [
+                "c000070000000000"
+            ],
+            [
+                "c000120000000000"
+            ],
+            [
+                "c000110000000000"
+            ],
+            [
+                "c000170000000000"
             ]
         ],
-        "name": "formatar cadastro",
-        "func": "msg.payload = msg.payload.map(r => ({\n    'Nó': r.no_id, 'Canal': r.canal, 'Nome': r.nome,\n    'Unidade': r.unidade || '', 'Descrição': r.descricao || '',\n}));\nreturn msg;",
+        "name": "separar pendentes",
+        "func": "// Uma consulta alimenta a pagina inteira (e o aviso da Visao geral).\nconst quando = (ts) => ts ? new Date(ts).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '—';\nconst pend = msg.payload.filter(r => r.situacao === 'pendente');\nconst dec = msg.payload.filter(r => r.situacao !== 'pendente');\n\n// Mantem o no escolhido em cada lista enquanto ele continuar nela\nfunction escolhido(chave, lista) {\n    let sel = flow.get(chave);\n    if (!lista.some(r => r.id === sel)) {\n        sel = lista.length ? lista[0].id : null;\n        flow.set(chave, sel);\n    }\n    return sel;\n}\n\nreturn [\n    { options: pend.map(r => ({ label: `${r.id}  (RSSI ${r.ultimo_rssi ?? '—'} dBm)`, value: r.id })),\n      payload: escolhido('no_pendente', pend) },\n    { payload: pend.map(r => ({\n        'Nó': r.id,\n        'Primeiro contato': quando(r.criado_em),\n        'Último contato': quando(r.visto_em),\n        'RSSI (dBm)': r.ultimo_rssi ?? '—',\n    })) },\n    { options: dec.map(r => ({ label: `${r.id}  (${r.situacao})`, value: r.id })),\n      payload: escolhido('no_decidido', dec) },\n    { payload: dec.map(r => ({\n        'Nó': r.id,\n        'Situação': r.situacao,\n        'Desde': quando(r.decidido_em),\n        'Último contato': quando(r.visto_em),\n    })) },\n    { payload: pend.length\n        ? `${pend.length} nó(s) aguardando aprovação (${pend.map(r => r.id).join(', ')}): veja a página Aprovação de nós`\n        : 'Nenhum nó aguardando aprovação' },\n];",
+        "outputs": 5,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "c000050000000000",
+        "type": "ui-dropdown",
+        "z": "a1b2c3d4e5f60001",
+        "x": 820,
+        "y": 540,
+        "wires": [
+            [
+                "c000060000000000"
+            ]
+        ],
+        "group": "d0d0d0d000000206",
+        "name": "nó aguardando",
+        "label": "Nó aguardando",
+        "tooltip": "",
+        "order": 2,
+        "width": "6",
+        "height": "1",
+        "passthru": false,
+        "multiple": false,
+        "chips": false,
+        "clearable": false,
+        "options": [],
+        "payload": "",
+        "topic": "topic",
+        "topicType": "msg",
+        "className": "",
+        "typeIsComboBox": true,
+        "msgTrigger": "onChange"
+    },
+    {
+        "id": "c000060000000000",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "x": 1040,
+        "y": 540,
+        "wires": [
+            []
+        ],
+        "name": "guardar pendente",
+        "func": "flow.set('no_pendente', msg.payload);\nreturn null;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -1097,16 +1026,16 @@
         "libs": []
     },
     {
-        "id": "b000250000000000",
+        "id": "c000070000000000",
         "type": "ui-table",
         "z": "a1b2c3d4e5f60001",
-        "x": 780,
-        "y": 680,
+        "x": 830,
+        "y": 580,
         "wires": [
             []
         ],
-        "group": "d0d0d0d000000207",
-        "name": "tabela cadastro",
+        "group": "d0d0d0d000000206",
+        "name": "tabela aguardando",
         "label": "",
         "order": 1,
         "width": 0,
@@ -1114,7 +1043,7 @@
         "maxrows": 0,
         "passthru": false,
         "autocols": true,
-        "showSearch": true,
+        "showSearch": false,
         "deselect": true,
         "selectionType": "none",
         "columns": null,
@@ -1122,5 +1051,285 @@
         "mobileBreakpointType": "defaults",
         "action": "replace",
         "className": ""
+    },
+    {
+        "id": "c000080000000000",
+        "type": "ui-button",
+        "z": "a1b2c3d4e5f60001",
+        "x": 130,
+        "y": 700,
+        "wires": [
+            [
+                "c000100000000000"
+            ]
+        ],
+        "group": "d0d0d0d000000206",
+        "name": "Aprovar",
+        "label": "Aprovar",
+        "order": 3,
+        "width": "3",
+        "height": "1",
+        "emulateClick": false,
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "check",
+        "iconPosition": "left",
+        "payload": "aprovado",
+        "payloadType": "str",
+        "topic": "pendente",
+        "topicType": "str",
+        "buttonColor": "#2e7d32",
+        "textColor": "",
+        "iconColor": "",
+        "enableClick": true,
+        "enablePointerdown": false,
+        "pointerdownPayload": "",
+        "pointerdownPayloadType": "str",
+        "enablePointerup": false,
+        "pointerupPayload": "",
+        "pointerupPayloadType": "str"
+    },
+    {
+        "id": "c000090000000000",
+        "type": "ui-button",
+        "z": "a1b2c3d4e5f60001",
+        "x": 130,
+        "y": 740,
+        "wires": [
+            [
+                "c000100000000000"
+            ]
+        ],
+        "group": "d0d0d0d000000206",
+        "name": "Rejeitar",
+        "label": "Rejeitar",
+        "order": 4,
+        "width": "3",
+        "height": "1",
+        "emulateClick": false,
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "close",
+        "iconPosition": "left",
+        "payload": "rejeitado",
+        "payloadType": "str",
+        "topic": "pendente",
+        "topicType": "str",
+        "buttonColor": "#c62828",
+        "textColor": "",
+        "iconColor": "",
+        "enableClick": true,
+        "enablePointerdown": false,
+        "pointerdownPayload": "",
+        "pointerdownPayloadType": "str",
+        "enablePointerup": false,
+        "pointerupPayload": "",
+        "pointerupPayloadType": "str"
+    },
+    {
+        "id": "c000140000000000",
+        "type": "ui-button",
+        "z": "a1b2c3d4e5f60001",
+        "x": 160,
+        "y": 780,
+        "wires": [
+            [
+                "c000100000000000"
+            ]
+        ],
+        "group": "d0d0d0d000000207",
+        "name": "Voltar para aguardando",
+        "label": "Voltar para aguardando",
+        "order": 3,
+        "width": "6",
+        "height": "1",
+        "emulateClick": false,
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "undo",
+        "iconPosition": "left",
+        "payload": "pendente",
+        "payloadType": "str",
+        "topic": "decidido",
+        "topicType": "str",
+        "buttonColor": "",
+        "textColor": "",
+        "iconColor": "",
+        "enableClick": true,
+        "enablePointerdown": false,
+        "pointerdownPayload": "",
+        "pointerdownPayloadType": "str",
+        "enablePointerup": false,
+        "pointerupPayload": "",
+        "pointerupPayloadType": "str"
+    },
+    {
+        "id": "c000100000000000",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "x": 380,
+        "y": 740,
+        "wires": [
+            [
+                "c000150000000000"
+            ],
+            [
+                "b0001f0000000000"
+            ]
+        ],
+        "name": "montar decisão",
+        "func": "// Os botoes mandam a nova situacao no payload e, no topic, de qual lista vem o no\nconst no = flow.get(msg.topic === 'decidido' ? 'no_decidido' : 'no_pendente');\nif (!no) return [null, { payload: 'Escolha um nó na lista primeiro.' }];\nmsg.no = no;\nmsg.situacao = msg.payload;\nmsg.params = [env.get('GATEWAY_ID') || 'gw1', no, msg.payload];\nreturn [msg, null];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "c000150000000000",
+        "type": "postgresql",
+        "z": "a1b2c3d4e5f60001",
+        "x": 580,
+        "y": 740,
+        "wires": [
+            [
+                "c000160000000000"
+            ]
+        ],
+        "name": "UPDATE situação",
+        "query": "UPDATE no\n   SET situacao = $3, decidido_em = now()\n WHERE gateway_id = $1 AND id = $2 AND situacao <> $3\nRETURNING id;",
+        "postgreSQLConfig": "c0ffee0000000001",
+        "split": false,
+        "rowsPerMsg": 1,
+        "outputs": 1
+    },
+    {
+        "id": "c000160000000000",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "x": 790,
+        "y": 740,
+        "wires": [
+            [
+                "b0001f0000000000"
+            ],
+            [
+                "c000030000000000"
+            ]
+        ],
+        "name": "resultado da decisão",
+        "func": "const TEXTO = {\n    aprovado: 'aprovado: os dados dele passam a ser gravados',\n    rejeitado: 'rejeitado: os dados dele continuam sendo ignorados',\n    pendente: 'voltou para aguardando aprovação: os dados param de ser gravados',\n};\nconst aviso = msg.payload.length\n    ? `Nó ${msg.no} ${TEXTO[msg.situacao]}.`\n    : `Nó ${msg.no} já estava como ${msg.situacao}.`;\n// Saida 2 atualiza as listas com uma mensagem nova: os $1..$3 do UPDATE nao podem ir junto\nreturn [{ payload: aviso }, {}];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "c000110000000000",
+        "type": "ui-table",
+        "z": "a1b2c3d4e5f60001",
+        "x": 830,
+        "y": 660,
+        "wires": [
+            []
+        ],
+        "group": "d0d0d0d000000207",
+        "name": "tabela decididos",
+        "label": "",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "maxrows": 0,
+        "passthru": false,
+        "autocols": true,
+        "showSearch": false,
+        "deselect": true,
+        "selectionType": "none",
+        "columns": null,
+        "mobileBreakpoint": "sm",
+        "mobileBreakpointType": "defaults",
+        "action": "replace",
+        "className": ""
+    },
+    {
+        "id": "c000120000000000",
+        "type": "ui-dropdown",
+        "z": "a1b2c3d4e5f60001",
+        "x": 820,
+        "y": 620,
+        "wires": [
+            [
+                "c000130000000000"
+            ]
+        ],
+        "group": "d0d0d0d000000207",
+        "name": "nó decidido",
+        "label": "Nó",
+        "tooltip": "",
+        "order": 2,
+        "width": "6",
+        "height": "1",
+        "passthru": false,
+        "multiple": false,
+        "chips": false,
+        "clearable": false,
+        "options": [],
+        "payload": "",
+        "topic": "topic",
+        "topicType": "msg",
+        "className": "",
+        "typeIsComboBox": true,
+        "msgTrigger": "onChange"
+    },
+    {
+        "id": "c000130000000000",
+        "type": "function",
+        "z": "a1b2c3d4e5f60001",
+        "x": 1040,
+        "y": 620,
+        "wires": [
+            []
+        ],
+        "name": "guardar decidido",
+        "func": "flow.set('no_decidido', msg.payload);\nreturn null;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "c000170000000000",
+        "type": "ui-text",
+        "z": "a1b2c3d4e5f60001",
+        "x": 830,
+        "y": 700,
+        "wires": [],
+        "group": "d0d0d0d000000201",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "name": "aviso de aprovação",
+        "label": "Aprovação",
+        "format": "{{msg.payload}}",
+        "layout": "row-left",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#717171",
+        "wrapText": true,
+        "className": "",
+        "value": "payload",
+        "valueType": "msg"
     }
 ]

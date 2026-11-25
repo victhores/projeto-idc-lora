@@ -12,8 +12,10 @@ CREATE TABLE gateway (
     criado_em   timestamptz NOT NULL DEFAULT now()
 );
 
--- O db-writer cadastra sozinho todo no que aparecer no MQTT (RNF11). Nome e descricao
--- ficam vazios ate alguem preencher pelo dashboard (RF12).
+-- O db-writer cadastra sozinho todo no que mandar telemetria (RNF11), mas como 'pendente':
+-- os dados dele so passam a ser gravados depois que alguem aprovar o no pelo dashboard.
+-- Assim nenhum no desconhecido entra no historico sem autorizacao. 'rejeitado' continua
+-- ignorado (e nao volta a aparecer como pendente).
 CREATE TABLE no (
     gateway_id  text NOT NULL REFERENCES gateway (id),
     id          text NOT NULL,                   -- nodeId: 4 digitos hex maiusculos ('1A2B'), igual a tela do no
@@ -21,7 +23,12 @@ CREATE TABLE no (
     descricao   text,
     habilitado  boolean NOT NULL DEFAULT true,
     periodo_s   integer NOT NULL DEFAULT 10,
-    criado_em   timestamptz NOT NULL DEFAULT now(),
+    situacao    text NOT NULL DEFAULT 'pendente'
+                CONSTRAINT no_situacao_valida CHECK (situacao IN ('pendente', 'aprovado', 'rejeitado')),
+    decidido_em timestamptz,                     -- quando foi aprovado/rejeitado pela ultima vez
+    visto_em    timestamptz,                     -- ultima telemetria recebida (mesmo pendente ou rejeitado)
+    ultimo_rssi smallint,                        -- RSSI da ultima telemetria (dBm), para conferir antes de aprovar
+    criado_em   timestamptz NOT NULL DEFAULT now(),   -- primeiro contato
     PRIMARY KEY (gateway_id, id)
 );
 
@@ -164,6 +171,9 @@ LANGUAGE sql IMMUTABLE AS $$
 $$;
 
 -- Consultas prontas para o dashboard -------------------------------------------
+-- Todas mostram so nos com situacao = 'aprovado'. Pendentes e rejeitados ficam so na
+-- tela de aprovacao (que le a tabela no direto).
+-- Copia identica em migracoes/001-aprovacao-de-nos.sql: mudou aqui, mude la.
 
 -- Estado atual de cada no: cadastro + ultimo status + ultima telemetria (RF13).
 CREATE VIEW v_estado_no AS
@@ -189,7 +199,8 @@ LEFT JOIN LATERAL (
     SELECT * FROM telemetria
     WHERE gateway_id = n.gateway_id AND no_id = n.id
     ORDER BY ts DESC LIMIT 1
-) t ON true;
+) t ON true
+WHERE n.situacao = 'aprovado';
 
 -- Valor atual de cada canal, com nome e unidade do cadastro (painel por no, RF11).
 CREATE VIEW v_estado_canal AS
@@ -198,6 +209,7 @@ SELECT c.gateway_id, c.no_id, c.canal, c.tipo, c.nome, c.unidade, c.escrita,
        bruto_canal(t, c.canal)               AS bruto,
        valor_eng(bruto_canal(t, c.canal), c) AS valor
 FROM canal c
+JOIN no n ON n.gateway_id = c.gateway_id AND n.id = c.no_id AND n.situacao = 'aprovado'
 LEFT JOIN LATERAL (
     SELECT * FROM telemetria
     WHERE gateway_id = c.gateway_id AND no_id = c.no_id
@@ -211,7 +223,8 @@ SELECT t.ts, t.gateway_id, t.no_id, c.canal, c.tipo, c.nome, c.unidade,
        bruto_canal(t, c.canal)               AS bruto,
        valor_eng(bruto_canal(t, c.canal), c) AS valor
 FROM telemetria t
-JOIN canal c ON c.gateway_id = t.gateway_id AND c.no_id = t.no_id;
+JOIN canal c ON c.gateway_id = t.gateway_id AND c.no_id = t.no_id
+JOIN no n ON n.gateway_id = t.gateway_id AND n.id = t.no_id AND n.situacao = 'aprovado';
 
 -- Diagnostico das ultimas 24 h por no (RF17).
 CREATE VIEW v_diagnostico_no AS
@@ -236,4 +249,5 @@ SELECT n.gateway_id,
        (SELECT count(*) FROM comando_ack a
          WHERE a.gateway_id = n.gateway_id AND a.no_id = n.id
            AND a.resultado <> 'ok' AND a.ts > now() - interval '24 hours') AS comandos_sem_ack_24h
-FROM no n;
+FROM no n
+WHERE n.situacao = 'aprovado';
