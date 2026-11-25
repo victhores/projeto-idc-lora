@@ -18,7 +18,7 @@ já existe, como rodar e o que falta fazer em cada requisito. Detalhes do banco 
 
 | Página | O que mostra | Requisito |
 | --- | --- | --- |
-| Ao vivo (MQTT) | saúde do gateway (serviço lora-ponte, enlace com o modem, canais, modem); um cartão por nó com online/offline, DI/DO/AI, RSSI, SNR, perda e situação de aprovação; gráfico de RSSI de 30 min; comando das saídas com confirmação; avisos de queda, de nó aguardando aprovação e de nó que não chegou ao banco | RF13, RF14, RF17, RNF01 |
+| Ao vivo (MQTT) | saúde do gateway (serviço lora-ponte, enlace com o modem, canais, modem); um cartão por nó com sinótico (entradas, o nó com barras de sinal e analógicas, saídas a relé), botões das saídas no próprio cartão com confirmação, online/offline, RSSI, SNR, perda e situação de aprovação; gráfico de RSSI de 30 min; comandos recentes; avisos de queda, de nó aguardando aprovação e de nó que não chegou ao banco | RF13, RF14, RF17, RNF01 |
 | Visão geral | aviso de nós aguardando aprovação; estado de cada nó (online, último contato, RSSI) e diagnóstico de 24 h | RF13, RF17 |
 | Nó | escolha do nó; valores atuais de cada canal com nome e unidade; gráfico das analógicas na última hora | RF11, RF16 |
 | Aprovação de nós | nós novos detectados (primeiro e último contato, RSSI) com *Aprovar* / *Rejeitar*; nós já decididos com *Voltar para aguardando* | RNF10, RNF11 |
@@ -125,9 +125,14 @@ Node-RED **não grava nada** no banco por ela (quem grava continua sendo o db-wr
 - A situação de aprovação vem da mesma consulta da página *Aprovação de nós*. Se um nó chega pelo MQTT
   e em 20 s não aparece no banco, o cartão mostra "fora do banco" e sai um aviso: o db-writer não está
   gravando (`docker compose logs db-writer`).
-- Os switches DO1/DO2 são **desacoplados**: o clique publica `{"do": [1, null], "id": N}` em
-  `idc/<gw>/node/<id>/cmd`, mas o switch só muda de posição quando o STATUS do nó mostrar a saída
-  mudada. O resultado do `cmd/ack` aparece embaixo e na tabela de comandos recentes.
+- Cada cartão tem um **sinótico**: DI1–DI4 à esquerda (lâmpada verde = ligada), o nó no meio com
+  barras de sinal pelo RSSI e as analógicas AI1/AI2 em barra de 0 a 10 V, e DO1/DO2 à direita como
+  contato de relé (fechado e azul = ligado).
+- Os botões **Ligar/Desligar** ficam no cartão do nó. O clique publica `{"do": [1, null], "id": N}` em
+  `idc/<gw>/node/<id>/cmd`, mas o sinótico e o botão só mudam quando o STATUS do nó mostrar a saída
+  mudada; até lá o botão mostra "aguardando nó…" e a lâmpada pisca. Se o `cmd/ack` vier com falha, ou
+  passar 60 s sem confirmação, sai um aviso. Os botões ficam bloqueados em nó não aprovado ou offline.
+  O resultado de cada comando aparece em *Comandos das saídas*.
 
 ## O que falta (parte do Bruno)
 
@@ -136,7 +141,7 @@ Node-RED **não grava nada** no banco por ela (quem grava continua sendo o db-wr
 | RF11 painel por nó gerado pelo cadastro | exemplo pronto (página Nó) | ajustar visual; ex.: indicadores em vez de tabela |
 | RF12 editar nome, descrição e unidade | **retirado do dashboard** (decisão de 19/11: cadastro não fica na mão do usuário) | só por SQL do administrador; nós novos entram por aprovação |
 | RF13 estado, RSSI e último contato | pronto: Visão geral (banco) e Ao vivo (MQTT, offline em vermelho) | ajustar visual |
-| RF14 escrever saídas com confirmação | pronto (página Ao vivo): switch desacoplado + `cmd/ack` | conferir na bancada com o nó real |
+| RF14 escrever saídas com confirmação | pronto (página Ao vivo): botões no cartão do nó, só mudam com o STATUS do nó + `cmd/ack` | conferir na bancada com o nó real |
 | RF16 gráfico de tendência | exemplo pronto (página Nó, 1 h) | escolher período (1 h, 24 h) e canais |
 | RF17 diagnósticos | pronto: 24 h pelo banco; enlace com o modem e perda por nó ao vivo | — |
 | RNF01 / V07 latência até 2 s | página Ao vivo atualiza na chegada da mensagem | medir na bancada |

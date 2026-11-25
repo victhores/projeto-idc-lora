@@ -105,7 +105,7 @@
             }
         ],
         "tabs": [],
-        "order": 3,
+        "order": 4,
         "className": "",
         "visible": "true",
         "disabled": "false"
@@ -142,7 +142,7 @@
             }
         ],
         "tabs": [],
-        "order": 4,
+        "order": 5,
         "className": "",
         "visible": "true",
         "disabled": "false"
@@ -179,7 +179,7 @@
             }
         ],
         "tabs": [],
-        "order": 5,
+        "order": 6,
         "className": "",
         "visible": "true",
         "disabled": "false"
@@ -1396,7 +1396,7 @@
     {
         "id": "e000000000000202",
         "type": "ui-group",
-        "name": "Nós (ao vivo, pelo MQTT)",
+        "name": "Nós: sinótico e saídas (ao vivo, pelo MQTT)",
         "page": "e000000000000101",
         "width": "12",
         "height": "1",
@@ -1412,7 +1412,7 @@
     {
         "id": "e000000000000203",
         "type": "ui-group",
-        "name": "Comandar saídas",
+        "name": "Comandos das saídas",
         "page": "e000000000000101",
         "width": "6",
         "height": "1",
@@ -1550,8 +1550,8 @@
         "type": "function",
         "z": "e000000000000001",
         "name": "estado ao vivo",
-        "func": "// Estado ao vivo da rede, montado so com o que chega pelo MQTT.\n// O banco entra apenas para dizer a situacao de aprovacao de cada no (topic 'situacao').\n// Entradas: mensagens MQTT (idc/<gw>/...), 'tick' (redesenha a cada 2 s), 'situacao', 'sel' (no escolhido p/ comando).\n// Saidas: 1 gateway, 2 nos, 3 grafico RSSI, 4 avisos, 5 opcoes do comando, 6 DO1, 7 DO2, 8 comandos recentes,\n//         9 texto do ultimo comando.\nconst est = flow.get('aoVivo') || { gw: {}, nos: {}, acks: [], situacao: {}, situacaoTs: 0, avisados: {}, opcoes: '' };\nconst agora = Date.now();\nconst avisos = [];\nlet grafico = null, mudouAck = false, saidas = false, textoCmd = null;\n\nconst tsDe = (d) => (d && Date.parse(d.ts)) || agora;\nconst no = (gw, id) => (est.nos[gw + '/' + id] = est.nos[gw + '/' + id] || { gw, id, primeiro: agora });\nconst gwDe = (gw) => (est.gw[gw] = est.gw[gw] || { gw });\n\nif (msg.topic === 'situacao') {\n    est.situacao = {};\n    for (const r of msg.payload) est.situacao[r.id] = r.situacao;\n    est.situacaoTs = agora;\n} else if (msg.topic === 'sel') {\n    saidas = true;\n} else if (msg.topic !== 'tick') {\n    const p = String(msg.topic).split('/');\n    const d = (msg.payload && typeof msg.payload === 'object') ? msg.payload : {};\n    if (p[0] !== 'idc' || p.length < 4) return null;\n    const gw = p[1];\n    if (p[2] === 'gateway') {\n        const g = gwDe(gw);\n        if (p[3] === 'status') {\n            if (g.servico === true && d.online === false) avisos.push(`Gateway ${gw}: o serviço lora-ponte parou. Nada do rádio chega ao MQTT.`);\n            if (g.servico === false && d.online === true) avisos.push(`Gateway ${gw}: lora-ponte voltou.`);\n            g.servico = d.online; g.servicoTs = agora;\n        } else if (p[3] === 'enlace') {\n            if (g.enlace && g.enlace.ok && d.ok === false) avisos.push(`ALARME gateway ${gw}: sem enlace com o modem LoRa.`);\n            if (g.enlace && !g.enlace.ok && d.ok === true) avisos.push(`Gateway ${gw}: enlace com o modem de volta (${d.canal_ativo}).`);\n            // Quadros sem a assinatura da rede (PR da assinatura): rádio estranho tentando entrar\n            if (g.enlace && typeof d.rx_sem_assinatura === 'number' && d.rx_sem_assinatura > (g.enlace.rx_sem_assinatura || 0))\n                avisos.push(`Gateway ${gw}: ${d.rx_sem_assinatura - (g.enlace.rx_sem_assinatura || 0)} quadro(s) LoRa recusado(s) por falta de assinatura. Algum rádio sem a chave da rede está transmitindo.`);\n            g.enlace = d; g.enlaceTs = agora;\n        } else return null;\n    } else if (p[2] === 'node') {\n        const id = p[3].toUpperCase();\n        const tipo = p.slice(4).join('/');\n        const n = no(gw, id);\n        const k = gw + '/' + id;\n        if (tipo === 'telemetry') {\n            n.tel = d; n.visto = tsDe(d);\n            if (typeof d.rssi === 'number') grafico = { payload: { x: n.visto, y: d.rssi, serie: id } };\n            if (flow.get('no_cmd') === k) saidas = true;\n        } else if (tipo === 'status') {\n            if (n.online === true && d.online === false) avisos.push(`Nó ${id} ficou offline (sem notícia há mais de 30 s).`);\n            if (n.online === false && d.online === true) avisos.push(`Nó ${id} voltou a falar.`);\n            n.online = d.online; n.statusTs = tsDe(d);\n        } else if (tipo === 'diag') {\n            n.diag = d;\n        } else if (tipo === 'cmd/ack') {\n            est.acks.unshift({ ts: tsDe(d), no: id, id: d.id, resultado: d.resultado, tentativas: d.tentativas, erro: d.erro });\n            est.acks = est.acks.slice(0, 10);\n            mudouAck = true;\n            textoCmd = { payload: d.resultado === 'ok'\n                ? `Comando ${d.id ?? ''}: confirmado pelo nó ${id} (${d.tentativas} tentativa${d.tentativas === 1 ? '' : 's'}).`\n                : `Comando ${d.id ?? ''} para o nó ${id}: ${d.resultado}${d.erro ? ' (' + d.erro + ')' : ''}.` };\n            if (d.resultado !== 'ok') avisos.push(`Comando ${d.id ?? ''} para o nó ${id}: ${d.resultado}${d.erro ? ' (' + d.erro + ')' : ''}.`);\n        } else if (tipo === 'info') {\n            n.info = d;\n        } else if (tipo === 'ota/estado') {\n            n.ota = d;\n        } else {\n            return null;   // cmd e cmd/do/<n> sao pedidos, nao estado\n        }\n    } else return null;\n}\n\n// ---- situacao de aprovacao de cada no (o banco responde a cada 5 s)\nconst bancoOk = est.situacaoTs && agora - est.situacaoTs < 30000;\nfunction aprovacao(n) {\n    if (!bancoOk) return { texto: 'banco sem resposta', cor: 'cinza' };\n    const s = est.situacao[n.id];\n    if (s === 'aprovado') return { texto: 'aprovado', cor: 'verde' };\n    if (s === 'pendente') return { texto: 'aguardando aprovação', cor: 'amarelo' };\n    if (s === 'rejeitado') return { texto: 'rejeitado', cor: 'vermelho' };\n    if (n.tel && agora - Math.max(n.primeiro, est.situacaoTs - 30000) > 20000)\n        return { texto: 'fora do banco: veja o db-writer', cor: 'vermelho' };\n    return { texto: 'verificando no banco', cor: 'cinza' };\n}\n\nconst lista = Object.values(est.nos).sort((a, b) => (a.gw + a.id).localeCompare(b.gw + b.id));\nfor (const n of lista) {\n    const a = aprovacao(n);\n    const k = n.gw + '/' + n.id;\n    if (a.cor === 'amarelo' && est.avisados[k] !== a.texto) avisos.push(`Nó ${n.id} está transmitindo e aguarda aprovação (página Aprovação de nós).`);\n    if (a.texto.startsWith('fora do banco') && est.avisados[k] !== a.texto) avisos.push(`Nó ${n.id} chega pelo MQTT mas não foi cadastrado no banco. Veja: docker compose logs db-writer`);\n    if (a.cor !== 'cinza') est.avisados[k] = a.texto;\n    n.aprov = a;\n}\n\nconst seg = (t) => t ? Math.max(0, Math.round((agora - t) / 1000)) : null;\nconst nosSaida = lista.map(n => {\n    const t = n.tel || {};\n    const dg = n.diag || {};\n    const online = n.online ?? (n.visto ? agora - n.visto < 35000 : false);\n    const total = (dg.recebidos || 0) + (dg.perdidos || 0);\n    return {\n        chave: n.gw + '/' + n.id, id: n.id, gw: n.gw, online,\n        ha_s: seg(n.visto), motivo: t.motivo || '—',\n        di: t.di || [], do: t.do || [],\n        ai: (t.ai_mv || []).map(v => v == null ? '—' : (v / 1000).toFixed(2) + ' V'),\n        rssi: t.rssi ?? dg.rssi ?? '—', snr: t.snr ?? dg.snr ?? '—',\n        recebidos: dg.recebidos ?? '—', perdidos: dg.perdidos ?? '—', duplicados: dg.duplicados ?? '—',\n        perda: total ? (100 * (dg.perdidos || 0) / total).toFixed(1) + ' %' : '—',\n        fw: (n.info && n.info.fw) || null,\n        aprov: n.aprov,\n    };\n});\n\nconst gwSaida = Object.values(est.gw).map(g => {\n    const e = g.enlace || {};\n    const enlaceVelho = !g.enlaceTs || agora - g.enlaceTs > 30000;   // o lora-ponte publica a cada 10 s\n    return {\n        gw: g.gw,\n        servico: g.servico,\n        enlace_ok: g.servico === false ? null : (enlaceVelho ? null : !!e.ok),\n        canal: e.canal_ativo || '—',\n        canais: (e.canais || []).map(c => ({ nome: c.nome, ok: !!c.modem_ok, hb: c.hb_ha_s })),\n        modem_fw: (e.modem && ((e.modem.boot && e.modem.boot.fw) || e.modem.fw)) || '—',\n        modem_uptime: e.modem && typeof e.modem.uptime_s === 'number' ? Math.round(e.modem.uptime_s / 60) + ' min' : '—',\n        tx_sem_canal: e.tx_sem_canal ?? '—',\n        recusados: e.rx_sem_assinatura ?? '—',\n        ha_s: seg(g.enlaceTs),\n        nos_online: lista.filter(n => n.gw === g.gw && n.online).length,\n        nos_total: lista.filter(n => n.gw === g.gw).length,\n    };\n});\n\n// ---- opcoes do comando: so nos aprovados (comandar no nao aprovado contraria a aprovacao)\nlet opcoesMsg = null;\nconst aprovados = lista.filter(n => n.aprov && n.aprov.cor === 'verde');\nconst opcoes = aprovados.map(n => ({ label: `${n.id}${n.online ? '' : ' (offline)'}`, value: n.gw + '/' + n.id }));\nif (JSON.stringify(opcoes) !== est.opcoes) {\n    est.opcoes = JSON.stringify(opcoes);\n    let sel = flow.get('no_cmd');\n    if (!opcoes.some(o => o.value === sel)) { sel = opcoes.length ? opcoes[0].value : null; flow.set('no_cmd', sel); saidas = true; }\n    opcoesMsg = { options: opcoes, payload: sel };\n}\n\n// ---- estado real das saidas do no escolhido (os switches so mudam com o STATUS do no)\nlet do1 = null, do2 = null;\nif (saidas) {\n    const n = est.nos[flow.get('no_cmd')];\n    const dos = (n && n.tel && n.tel.do) || [];\n    if (dos.length) { do1 = { payload: dos[0] === 1 }; do2 = { payload: dos[1] === 1 }; }\n}\n\nconst acksMsg = mudouAck || msg.topic === 'tick' && !est.acksEnviados ? (est.acksEnviados = true, {\n    payload: est.acks.map(a => ({\n        'Hora': new Date(a.ts).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' }),\n        'Nó': a.no, 'Comando': a.id ?? '—', 'Resultado': a.resultado,\n        'Tentativas': a.tentativas ?? '—', 'Erro': a.erro || '',\n    })),\n}) : null;\n\nflow.set('aoVivo', est);\nreturn [{ payload: gwSaida }, { payload: nosSaida }, grafico, avisos.map(t => ({ payload: t })),\n        opcoesMsg, do1, do2, acksMsg, textoCmd];\n",
-        "outputs": 9,
+        "func": "// Estado ao vivo da rede, montado so com o que chega pelo MQTT.\n// O banco entra apenas para dizer a situacao de aprovacao de cada no (topic 'situacao').\n// Entradas: mensagens MQTT (idc/<gw>/...), 'tick' (redesenha a cada 2 s), 'situacao',\n//           'pedido' (botao de saida apertado no cartao: fica \"aguardando\" ate o no confirmar).\n// Saidas: 1 gateway, 2 nos (cartoes com sinotico), 3 grafico RSSI, 4 avisos, 5 comandos recentes,\n//         6 texto do ultimo comando.\nconst est = flow.get('aoVivo') || { gw: {}, nos: {}, acks: [], situacao: {}, situacaoTs: 0, avisados: {} };\nest.pend = est.pend || {};   // pedidos de saida sem confirmacao: { 'gw/id': { canal: { valor, cid, ts } } }\nconst agora = Date.now();\nconst avisos = [];\nlet grafico = null, mudouAck = false, textoCmd = null;\nconst ESPERA_MS = 60000;     // lora-ponte tenta 3 vezes; passou disso sem STATUS, desiste de esperar\n\nconst tsDe = (d) => (d && Date.parse(d.ts)) || agora;\nconst no = (gw, id) => (est.nos[gw + '/' + id] = est.nos[gw + '/' + id] || { gw, id, primeiro: agora });\nconst gwDe = (gw) => (est.gw[gw] = est.gw[gw] || { gw });\n\nif (msg.topic === 'situacao') {\n    est.situacao = {};\n    for (const r of msg.payload) est.situacao[r.id] = r.situacao;\n    est.situacaoTs = agora;\n} else if (msg.topic === 'pedido') {\n    const q = msg.payload;\n    (est.pend[q.chave] = est.pend[q.chave] || {})[q.canal] = { valor: q.valor, cid: q.cid, ts: agora };\n} else if (msg.topic !== 'tick') {\n    const p = String(msg.topic).split('/');\n    const d = (msg.payload && typeof msg.payload === 'object') ? msg.payload : {};\n    if (p[0] !== 'idc' || p.length < 4) return null;\n    const gw = p[1];\n    if (p[2] === 'gateway') {\n        const g = gwDe(gw);\n        if (p[3] === 'status') {\n            if (g.servico === true && d.online === false) avisos.push(`Gateway ${gw}: o serviço lora-ponte parou. Nada do rádio chega ao MQTT.`);\n            if (g.servico === false && d.online === true) avisos.push(`Gateway ${gw}: lora-ponte voltou.`);\n            g.servico = d.online; g.servicoTs = agora;\n        } else if (p[3] === 'enlace') {\n            if (g.enlace && g.enlace.ok && d.ok === false) avisos.push(`ALARME gateway ${gw}: sem enlace com o modem LoRa.`);\n            if (g.enlace && !g.enlace.ok && d.ok === true) avisos.push(`Gateway ${gw}: enlace com o modem de volta (${d.canal_ativo}).`);\n            // Quadros sem a assinatura da rede (PR da assinatura): rádio estranho tentando entrar\n            if (g.enlace && typeof d.rx_sem_assinatura === 'number' && d.rx_sem_assinatura > (g.enlace.rx_sem_assinatura || 0))\n                avisos.push(`Gateway ${gw}: ${d.rx_sem_assinatura - (g.enlace.rx_sem_assinatura || 0)} quadro(s) LoRa recusado(s) por falta de assinatura. Algum rádio sem a chave da rede está transmitindo.`);\n            g.enlace = d; g.enlaceTs = agora;\n        } else return null;\n    } else if (p[2] === 'node') {\n        const id = p[3].toUpperCase();\n        const tipo = p.slice(4).join('/');\n        const n = no(gw, id);\n        const k = gw + '/' + id;\n        if (tipo === 'telemetry') {\n            n.tel = d; n.visto = tsDe(d);\n            if (typeof d.rssi === 'number') grafico = { payload: { x: n.visto, y: d.rssi, serie: id } };\n            // saida que o no ja confirmou no STATUS deixa de estar \"aguardando\"\n            const pd = est.pend[k] || {};\n            for (const c of Object.keys(pd)) if (Array.isArray(d.do) && d.do[c - 1] === pd[c].valor) delete pd[c];\n        } else if (tipo === 'status') {\n            if (n.online === true && d.online === false) avisos.push(`Nó ${id} ficou offline (sem notícia há mais de 30 s).`);\n            if (n.online === false && d.online === true) avisos.push(`Nó ${id} voltou a falar.`);\n            n.online = d.online; n.statusTs = tsDe(d);\n        } else if (tipo === 'diag') {\n            n.diag = d;\n        } else if (tipo === 'cmd/ack') {\n            est.acks.unshift({ ts: tsDe(d), no: id, id: d.id, resultado: d.resultado, tentativas: d.tentativas, erro: d.erro });\n            est.acks = est.acks.slice(0, 10);\n            mudouAck = true;\n            textoCmd = { payload: d.resultado === 'ok'\n                ? `Comando ${d.id ?? ''}: confirmado pelo nó ${id} (${d.tentativas} tentativa${d.tentativas === 1 ? '' : 's'}).`\n                : `Comando ${d.id ?? ''} para o nó ${id}: ${d.resultado}${d.erro ? ' (' + d.erro + ')' : ''}.` };\n            if (d.resultado !== 'ok') {\n                const pd = est.pend[k] || {};\n                for (const c of Object.keys(pd)) if (pd[c].cid === d.id) delete pd[c];\n            }\n            if (d.resultado !== 'ok') avisos.push(`Comando ${d.id ?? ''} para o nó ${id}: ${d.resultado}${d.erro ? ' (' + d.erro + ')' : ''}.`);\n        } else if (tipo === 'info') {\n            n.info = d;\n        } else if (tipo === 'ota/estado') {\n            n.ota = d;\n        } else {\n            return null;   // cmd e cmd/do/<n> sao pedidos, nao estado\n        }\n    } else return null;\n}\n\n// ---- situacao de aprovacao de cada no (o banco responde a cada 5 s)\nconst bancoOk = est.situacaoTs && agora - est.situacaoTs < 30000;\nfunction aprovacao(n) {\n    if (!bancoOk) return { texto: 'banco sem resposta', cor: 'cinza' };\n    const s = est.situacao[n.id];\n    if (s === 'aprovado') return { texto: 'aprovado', cor: 'verde' };\n    if (s === 'pendente') return { texto: 'aguardando aprovação', cor: 'amarelo' };\n    if (s === 'rejeitado') return { texto: 'rejeitado', cor: 'vermelho' };\n    if (n.tel && agora - Math.max(n.primeiro, est.situacaoTs - 30000) > 20000)\n        return { texto: 'fora do banco: veja o db-writer', cor: 'vermelho' };\n    return { texto: 'verificando no banco', cor: 'cinza' };\n}\n\nconst lista = Object.values(est.nos).sort((a, b) => (a.gw + a.id).localeCompare(b.gw + b.id));\nfor (const n of lista) {\n    const a = aprovacao(n);\n    const k = n.gw + '/' + n.id;\n    if (a.cor === 'amarelo' && est.avisados[k] !== a.texto) avisos.push(`Nó ${n.id} está transmitindo e aguarda aprovação (página Aprovação de nós).`);\n    if (a.texto.startsWith('fora do banco') && est.avisados[k] !== a.texto) avisos.push(`Nó ${n.id} chega pelo MQTT mas não foi cadastrado no banco. Veja: docker compose logs db-writer`);\n    if (a.cor !== 'cinza') est.avisados[k] = a.texto;\n    n.aprov = a;\n}\n\nfor (const k of Object.keys(est.pend)) for (const c of Object.keys(est.pend[k])) {\n    if (agora - est.pend[k][c].ts > ESPERA_MS) {\n        avisos.push(`Nó ${k.split('/')[1]}: DO${c} não confirmou em ${ESPERA_MS / 1000} s.`);\n        delete est.pend[k][c];\n    }\n}\n\nconst seg = (t) => t ? Math.max(0, Math.round((agora - t) / 1000)) : null;\nconst nosSaida = lista.map(n => {\n    const t = n.tel || {};\n    const dg = n.diag || {};\n    const online = n.online ?? (n.visto ? agora - n.visto < 35000 : false);\n    const total = (dg.recebidos || 0) + (dg.perdidos || 0);\n    return {\n        chave: n.gw + '/' + n.id, id: n.id, gw: n.gw, online,\n        ha_s: seg(n.visto), motivo: t.motivo || '—',\n        di: t.di || [], do: t.do || [],\n        ai: (t.ai_mv || []).map(v => v == null ? null : v / 1000),\n        pend: [1, 2].map(c => { const q = (est.pend[n.gw + '/' + n.id] || {})[c]; return q ? q.valor : null; }),\n        rssi_n: typeof (t.rssi ?? dg.rssi) === 'number' ? (t.rssi ?? dg.rssi) : null,\n        rssi: t.rssi ?? dg.rssi ?? '—', snr: t.snr ?? dg.snr ?? '—',\n        recebidos: dg.recebidos ?? '—', perdidos: dg.perdidos ?? '—', duplicados: dg.duplicados ?? '—',\n        perda: total ? (100 * (dg.perdidos || 0) / total).toFixed(1) + ' %' : '—',\n        fw: (n.info && n.info.fw) || null,\n        aprov: n.aprov,\n    };\n});\n\nconst gwSaida = Object.values(est.gw).map(g => {\n    const e = g.enlace || {};\n    const enlaceVelho = !g.enlaceTs || agora - g.enlaceTs > 30000;   // o lora-ponte publica a cada 10 s\n    return {\n        gw: g.gw,\n        servico: g.servico,\n        enlace_ok: g.servico === false ? null : (enlaceVelho ? null : !!e.ok),\n        canal: e.canal_ativo || '—',\n        canais: (e.canais || []).map(c => ({ nome: c.nome, ok: !!c.modem_ok, hb: c.hb_ha_s })),\n        modem_fw: (e.modem && ((e.modem.boot && e.modem.boot.fw) || e.modem.fw)) || '—',\n        modem_uptime: e.modem && typeof e.modem.uptime_s === 'number' ? Math.round(e.modem.uptime_s / 60) + ' min' : '—',\n        tx_sem_canal: e.tx_sem_canal ?? '—',\n        recusados: e.rx_sem_assinatura ?? '—',\n        ha_s: seg(g.enlaceTs),\n        nos_online: lista.filter(n => n.gw === g.gw && n.online).length,\n        nos_total: lista.filter(n => n.gw === g.gw).length,\n    };\n});\n\nconst acksMsg = mudouAck || msg.topic === 'tick' && !est.acksEnviados ? (est.acksEnviados = true, {\n    payload: est.acks.map(a => ({\n        'Hora': new Date(a.ts).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' }),\n        'Nó': a.no, 'Comando': a.id ?? '—', 'Resultado': a.resultado,\n        'Tentativas': a.tentativas ?? '—', 'Erro': a.erro || '',\n    })),\n}) : null;\n\nflow.set('aoVivo', est);\nreturn [{ payload: gwSaida }, { payload: nosSaida }, grafico, avisos.map(t => ({ payload: t })),\n        acksMsg, textoCmd];\n",
+        "outputs": 6,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
@@ -1571,15 +1571,6 @@
             ],
             [
                 "b0001f0000000000"
-            ],
-            [
-                "e000000000000504"
-            ],
-            [
-                "e000000000000505"
-            ],
-            [
-                "e000000000000506"
             ],
             [
                 "e000000000000507"
@@ -1621,12 +1612,12 @@
         "group": "e000000000000202",
         "page": "",
         "ui": "",
-        "name": "cartões dos nós",
+        "name": "cartões dos nós (sinótico + botões DO)",
         "order": 1,
         "width": "0",
         "height": "0",
         "head": "",
-        "format": "<template>\n  <div class=\"avn\">\n    <div v-if=\"!msg.payload || !msg.payload.length\" class=\"avn-vazio\">\n      Nenhum nó ouvido ainda. Cada nó aparece aqui na primeira telemetria que o lora-ponte publicar, mesmo antes de ser aprovado.\n    </div>\n    <div class=\"avn-grade\">\n      <div v-for=\"n in msg.payload\" :key=\"n.chave\" class=\"avn-card\" :class=\"{ off: !n.online }\">\n        <div class=\"avn-topo\">\n          <b class=\"avn-id\">{{ n.id }}</b>\n          <span class=\"avn-chip\" :class=\"n.online ? 'verde' : 'vermelho'\">{{ n.online ? 'online' : 'offline' }}</span>\n          <span class=\"avn-chip\" :class=\"n.aprov ? n.aprov.cor : 'cinza'\">{{ n.aprov ? n.aprov.texto : '' }}</span>\n        </div>\n        <div class=\"avn-sub\">último contato {{ n.ha_s === null ? '—' : 'há ' + n.ha_s + ' s' }} · {{ n.motivo }}<span v-if=\"n.fw\"> · fw {{ n.fw }}</span></div>\n        <div class=\"avn-linha\">\n          <span class=\"avn-rot\">DI</span>\n          <span v-for=\"(v, i) in n.di\" :key=\"'di' + i\" class=\"avn-led\" :class=\"{ on: v === 1 }\">{{ i + 1 }}</span>\n          <span class=\"avn-rot avn-sep\">DO</span>\n          <span v-for=\"(v, i) in n.do\" :key=\"'do' + i\" class=\"avn-led saida\" :class=\"{ on: v === 1 }\">{{ i + 1 }}</span>\n        </div>\n        <div class=\"avn-linha\"><span class=\"avn-rot\">AI</span><span v-for=\"(v, i) in n.ai\" :key=\"'ai' + i\" class=\"avn-val\">AI{{ i + 1 }} {{ v }}</span></div>\n        <div class=\"avn-radio\">\n          <span>RSSI <b>{{ n.rssi }}</b> dBm</span><span>SNR <b>{{ n.snr }}</b> dB</span>\n          <span>perda <b>{{ n.perda }}</b></span>\n        </div>\n        <div class=\"avn-sub\">recebidos {{ n.recebidos }} · perdidos {{ n.perdidos }} · duplicados {{ n.duplicados }}</div>\n      </div>\n    </div>\n  </div>\n</template>\n<style>\n.avn { width: 100%; }\n.avn-vazio { color: #6b7280; padding: 8px 0; }\n.avn-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }\n.avn-card { border: 1px solid #d9d9e0; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }\n.avn-card.off { border-color: #e7a3a3; background: #fff8f8; }\n.avn-topo { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }\n.avn-id { font-size: 1.25em; font-family: ui-monospace, Consolas, monospace; margin-right: auto; }\n.avn-sub { color: #6b7280; font-size: 0.85em; }\n.avn-linha { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }\n.avn-rot { color: #4b5563; font-size: 0.8em; font-weight: 600; width: 22px; }\n.avn-sep { margin-left: 10px; }\n.avn-led { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;\n  font-size: 0.75em; background: #eef0f3; color: #6b7280; border: 1px solid #d0d4da; }\n.avn-led.on { background: #2e9e5b; color: #fff; border-color: #2e9e5b; }\n.avn-led.saida.on { background: #1d4e89; border-color: #1d4e89; }\n.avn-val { font-family: ui-monospace, Consolas, monospace; font-size: 0.9em; margin-right: 10px; }\n.avn-radio { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.9em; }\n.avn-chip { padding: 2px 10px; border-radius: 99px; font-size: 0.8em; font-weight: 600; white-space: nowrap; }\n.avn-chip.verde { background: #e3f4ea; color: #1e6b3a; }\n.avn-chip.vermelho { background: #fde6e6; color: #a32020; }\n.avn-chip.amarelo { background: #fff4d6; color: #8a5a00; }\n.avn-chip.cinza { background: #eef0f3; color: #4b5563; }\n</style>\n",
+        "format": "<template>\n  <div class=\"avn\">\n    <div v-if=\"!msg.payload || !msg.payload.length\" class=\"avn-vazio\">\n      Nenhum nó ouvido ainda. Cada nó aparece aqui na primeira telemetria que o lora-ponte publicar, mesmo antes de ser aprovado.\n    </div>\n    <div class=\"avn-grade\">\n      <div v-for=\"n in msg.payload\" :key=\"n.chave\" class=\"avn-card\" :class=\"{ off: !n.online }\">\n        <div class=\"avn-topo\">\n          <b class=\"avn-id\">{{ n.id }}</b>\n          <span class=\"avn-chip\" :class=\"n.online ? 'verde' : 'vermelho'\">{{ n.online ? 'online' : 'offline' }}</span>\n          <span class=\"avn-chip\" :class=\"n.aprov ? n.aprov.cor : 'cinza'\">{{ n.aprov ? n.aprov.texto : '' }}</span>\n        </div>\n        <div class=\"avn-sub\">último contato {{ n.ha_s === null ? '—' : 'há ' + n.ha_s + ' s' }} · {{ n.motivo }}<span v-if=\"n.fw\"> · fw {{ n.fw }}</span></div>\n\n        <!-- Sinótico: entradas à esquerda, o nó no meio, saídas a relé à direita -->\n        <svg class=\"avn-sin\" viewBox=\"0 0 320 150\" role=\"img\" :aria-label=\"'Sinótico do nó ' + n.id\">\n          <g v-for=\"i in 4\" :key=\"'di' + i\">\n            <circle :cx=\"16\" :cy=\"y(i, 4)\" r=\"8\" :class=\"['lamp', n.di[i - 1] === 1 ? 'di-on' : 'lamp-off']\"/>\n            <text :x=\"30\" :y=\"y(i, 4) + 4\" class=\"rot\">DI{{ i }}</text>\n            <line :x1=\"56\" :y1=\"y(i, 4)\" x2=\"100\" :y2=\"y(i, 4)\" :class=\"n.di[i - 1] === 1 ? 'fio di-fio' : 'fio'\"/>\n          </g>\n          <rect x=\"100\" y=\"16\" width=\"120\" height=\"118\" rx=\"8\" class=\"caixa\"/>\n          <line x1=\"204\" y1=\"16\" x2=\"204\" y2=\"4\" class=\"fio\"/>\n          <circle cx=\"204\" cy=\"4\" r=\"2.5\" class=\"ant\"/>\n          <rect v-for=\"b in 4\" :key=\"'b' + b\" :x=\"110 + (b - 1) * 7\" :y=\"38 - b * 4\" width=\"5\" :height=\"b * 4\"\n                :class=\"b <= barras(n.rssi_n) ? 'barra-on ' + corSinal(n.rssi_n) : 'barra-off'\"/>\n          <text x=\"160\" y=\"66\" class=\"no-id\">{{ n.id }}</text>\n          <text x=\"160\" y=\"82\" class=\"no-sub\">Heltec V3 · {{ n.gw }}</text>\n          <g v-for=\"(v, i) in [0, 1]\" :key=\"'ai' + i\">\n            <text x=\"110\" :y=\"104 + i * 16\" class=\"rot-p\">AI{{ i + 1 }}</text>\n            <rect x=\"130\" :y=\"97 + i * 16\" width=\"60\" height=\"8\" rx=\"2\" class=\"ai-fundo\"/>\n            <rect x=\"130\" :y=\"97 + i * 16\" :width=\"aiLarg(n.ai[i])\" height=\"8\" rx=\"2\" class=\"ai-barra\"/>\n            <text x=\"212\" :y=\"104 + i * 16\" class=\"rot-v\">{{ n.ai[i] == null ? '—' : n.ai[i].toFixed(1) + ' V' }}</text>\n          </g>\n          <g v-for=\"j in 2\" :key=\"'do' + j\">\n            <line x1=\"220\" :y1=\"yDo(j)\" x2=\"240\" :y2=\"yDo(j)\" :class=\"ligado(n, j) ? 'fio do-fio' : 'fio'\"/>\n            <circle cx=\"242\" :cy=\"yDo(j)\" r=\"2.5\" class=\"term\"/>\n            <line x1=\"242\" :y1=\"yDo(j)\" :x2=\"ligado(n, j) ? 270 : 266\" :y2=\"ligado(n, j) ? yDo(j) : yDo(j) - 12\"\n                  :class=\"ligado(n, j) ? 'contato do-fio' : 'contato'\"/>\n            <circle cx=\"272\" :cy=\"yDo(j)\" r=\"2.5\" class=\"term\"/>\n            <line x1=\"274\" :y1=\"yDo(j)\" x2=\"290\" :y2=\"yDo(j)\" :class=\"ligado(n, j) ? 'fio do-fio' : 'fio'\"/>\n            <circle cx=\"304\" :cy=\"yDo(j)\" r=\"8\" :class=\"['lamp', ligado(n, j) ? 'do-on' : 'lamp-off', esperando(n, j) ? 'pisca' : '']\"/>\n            <text x=\"256\" :y=\"yDo(j) - 18\" class=\"rot\">DO{{ j }}</text>\n          </g>\n        </svg>\n\n        <div class=\"avn-cmd\">\n          <button v-for=\"j in 2\" :key=\"'bt' + j\" class=\"avn-bt\" :class=\"{ on: ligado(n, j), esp: esperando(n, j) }\"\n                  :disabled=\"!podeComandar(n) || esperando(n, j)\" :title=\"motivoBloqueio(n)\"\n                  @click=\"comandar(n, j)\">\n            <span class=\"avn-bt-rot\">DO{{ j }} {{ ligado(n, j) ? 'ligada' : 'desligada' }}</span>\n            <span class=\"avn-bt-acao\">{{ esperando(n, j) ? 'aguardando nó…' : (ligado(n, j) ? 'Desligar' : 'Ligar') }}</span>\n          </button>\n        </div>\n        <div v-if=\"!podeComandar(n)\" class=\"avn-sub\">{{ motivoBloqueio(n) }}</div>\n\n        <div class=\"avn-radio\">\n          <span>RSSI <b>{{ n.rssi }}</b> dBm</span><span>SNR <b>{{ n.snr }}</b> dB</span>\n          <span>perda <b>{{ n.perda }}</b></span>\n        </div>\n        <div class=\"avn-sub\">recebidos {{ n.recebidos }} · perdidos {{ n.perdidos }} · duplicados {{ n.duplicados }}</div>\n      </div>\n    </div>\n  </div>\n</template>\n<script>\nexport default {\n  data() { return { clique: {} } },\n  methods: {\n    y(i, total) { return 22 + (i - 1) * (106 / (total - 1)) },\n    yDo(j) { return j === 1 ? 52 : 98 },\n    barras(r) { if (r == null) return 0; return r > -70 ? 4 : r > -85 ? 3 : r > -100 ? 2 : 1 },\n    corSinal(r) { return r == null ? '' : r > -85 ? 'bom' : r > -100 ? 'medio' : 'ruim' },\n    aiLarg(v) { return v == null ? 0 : Math.max(0, Math.min(60, v / 10 * 60)) },\n    ligado(n, j) { return (n.do || [])[j - 1] === 1 },\n    // aguardando: pedido feito e o nó ainda não confirmou no STATUS (ou clique de agora há pouco)\n    esperando(n, j) {\n      const t = this.clique[n.chave + j];\n      return (n.pend && n.pend[j - 1] != null) || (t && Date.now() - t < 3000);\n    },\n    podeComandar(n) { return n.online && n.aprov && n.aprov.cor === 'verde' },\n    motivoBloqueio(n) {\n      if (!n.aprov || n.aprov.cor !== 'verde') return 'Só nós aprovados podem ser comandados (página Aprovação de nós).';\n      if (!n.online) return 'Nó offline: o comando não chegaria.';\n      return '';\n    },\n    comandar(n, j) {\n      this.clique = { ...this.clique, [n.chave + j]: Date.now() };\n      this.send({ payload: { chave: n.chave, canal: j, valor: this.ligado(n, j) ? 0 : 1 } });\n    },\n  },\n}\n</script>\n<style>\n.avn { width: 100%; }\n.avn-vazio { color: #6b7280; padding: 8px 0; }\n.avn-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }\n.avn-card { border: 1px solid #d9d9e0; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }\n.avn-card.off { border-color: #e7a3a3; background: #fff8f8; }\n.avn-topo { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }\n.avn-id { font-size: 1.25em; font-family: ui-monospace, Consolas, monospace; margin-right: auto; }\n.avn-sub { color: #6b7280; font-size: 0.85em; }\n.avn-sin { width: 100%; height: auto; display: block; }\n.avn-sin .caixa { fill: #f4f6f9; stroke: #9aa3ae; stroke-width: 1.5; }\n.avn-sin .fio { stroke: #b6bcc5; stroke-width: 2; }\n.avn-sin .di-fio { stroke: #2e9e5b; }\n.avn-sin .do-fio { stroke: #1d4e89; }\n.avn-sin .contato { stroke: #6b7280; stroke-width: 2.5; stroke-linecap: round; }\n.avn-sin .term { fill: #fff; stroke: #6b7280; stroke-width: 1.5; }\n.avn-sin .ant { fill: #6b7280; }\n.avn-sin .lamp { stroke-width: 1.5; }\n.avn-sin .lamp-off { fill: #eef0f3; stroke: #c4c9d0; }\n.avn-sin .di-on { fill: #2e9e5b; stroke: #22804a; }\n.avn-sin .do-on { fill: #1d4e89; stroke: #163c69; }\n.avn-sin .pisca { animation: avn-pisca 0.9s ease-in-out infinite alternate; }\n@keyframes avn-pisca { from { opacity: 1; } to { opacity: 0.35; } }\n@media (prefers-reduced-motion: reduce) { .avn-sin .pisca { animation: none; stroke: #c98a00; stroke-width: 3; } }\n.avn-sin .rot { font-size: 11px; fill: #4b5563; font-weight: 600; }\n.avn-sin .rot-p { font-size: 10px; fill: #4b5563; font-weight: 600; }\n.avn-sin .rot-v { font-size: 10px; fill: #1f2937; text-anchor: end; font-family: ui-monospace, Consolas, monospace; }\n.avn-sin .no-id { font-size: 20px; text-anchor: middle; font-family: ui-monospace, Consolas, monospace; font-weight: 700; fill: #1f2937; }\n.avn-sin .no-sub { font-size: 9px; text-anchor: middle; fill: #6b7280; }\n.avn-sin .barra-off { fill: #dde1e6; }\n.avn-sin .barra-on.bom { fill: #2e9e5b; }\n.avn-sin .barra-on.medio { fill: #d39b00; }\n.avn-sin .barra-on.ruim { fill: #c0392b; }\n.avn-sin .ai-fundo { fill: #e3e6ea; }\n.avn-sin .ai-barra { fill: #6a8caf; }\n.avn-cmd { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }\n.avn-bt { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; min-height: 44px;\n  border: 1px solid #c4c9d0; border-radius: 6px; background: #fff; cursor: pointer; text-align: left; font: inherit; }\n.avn-bt:hover:not(:disabled) { border-color: #1d4e89; }\n.avn-bt:focus-visible { outline: 2px solid #1d4e89; outline-offset: 2px; }\n.avn-bt.on { background: #e8eef6; border-color: #1d4e89; }\n.avn-bt.esp { border-style: dashed; border-color: #c98a00; }\n.avn-bt:disabled { cursor: not-allowed; opacity: 0.6; }\n.avn-bt-rot { font-size: 0.75em; color: #6b7280; }\n.avn-bt-acao { font-weight: 600; color: #1d4e89; }\n.avn-radio { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.9em; }\n.avn-chip { padding: 2px 10px; border-radius: 99px; font-size: 0.8em; font-weight: 600; white-space: nowrap; }\n.avn-chip.verde { background: #e3f4ea; color: #1e6b3a; }\n.avn-chip.vermelho { background: #fde6e6; color: #a32020; }\n.avn-chip.amarelo { background: #fff4d6; color: #8a5a00; }\n.avn-chip.cinza { background: #eef0f3; color: #4b5563; }\n</style>\n",
         "storeOutMessages": true,
         "passthru": false,
         "resendOnRefresh": true,
@@ -1635,7 +1626,9 @@
         "x": 720,
         "y": 130,
         "wires": [
-            []
+            [
+                "e000000000000420"
+            ]
         ]
     },
     {
@@ -1701,111 +1694,13 @@
         ]
     },
     {
-        "id": "e000000000000504",
-        "type": "ui-dropdown",
-        "z": "e000000000000001",
-        "group": "e000000000000203",
-        "name": "nó a comandar",
-        "label": "Nó (só aprovados)",
-        "tooltip": "",
-        "order": 1,
-        "width": "6",
-        "height": "1",
-        "passthru": false,
-        "multiple": false,
-        "chips": false,
-        "clearable": false,
-        "options": [],
-        "payload": "",
-        "topic": "topic",
-        "topicType": "msg",
-        "className": "",
-        "typeIsComboBox": true,
-        "msgTrigger": "onChange",
-        "x": 720,
-        "y": 240,
-        "wires": [
-            [
-                "e000000000000411"
-            ]
-        ]
-    },
-    {
-        "id": "e000000000000505",
-        "type": "ui-switch",
-        "z": "e000000000000001",
-        "name": "DO1",
-        "label": "DO1",
-        "group": "e000000000000203",
-        "order": 2,
-        "width": "3",
-        "height": "1",
-        "passthru": false,
-        "decouple": "true",
-        "topic": "1",
-        "topicType": "str",
-        "style": "",
-        "className": "",
-        "layout": "row-spread",
-        "clickableArea": "switch",
-        "onvalue": "true",
-        "onvalueType": "bool",
-        "onicon": "",
-        "oncolor": "",
-        "offvalue": "false",
-        "offvalueType": "bool",
-        "officon": "",
-        "offcolor": "",
-        "x": 720,
-        "y": 290,
-        "wires": [
-            [
-                "e000000000000420"
-            ]
-        ]
-    },
-    {
-        "id": "e000000000000506",
-        "type": "ui-switch",
-        "z": "e000000000000001",
-        "name": "DO2",
-        "label": "DO2",
-        "group": "e000000000000203",
-        "order": 3,
-        "width": "3",
-        "height": "1",
-        "passthru": false,
-        "decouple": "true",
-        "topic": "2",
-        "topicType": "str",
-        "style": "",
-        "className": "",
-        "layout": "row-spread",
-        "clickableArea": "switch",
-        "onvalue": "true",
-        "onvalueType": "bool",
-        "onicon": "",
-        "oncolor": "",
-        "offvalue": "false",
-        "offvalueType": "bool",
-        "officon": "",
-        "offcolor": "",
-        "x": 720,
-        "y": 340,
-        "wires": [
-            [
-                "e000000000000420"
-            ]
-        ]
-    },
-    {
         "id": "e000000000000507",
         "type": "ui-table",
         "z": "e000000000000001",
         "group": "e000000000000203",
         "name": "comandos recentes",
         "label": "Comandos recentes (cmd/ack)",
-        "order": 5,
+        "order": 2,
         "width": "6",
         "height": "0",
         "maxrows": 0,
@@ -1820,52 +1715,34 @@
         "action": "replace",
         "className": "",
         "x": 730,
-        "y": 390,
+        "y": 280,
         "wires": [
             []
         ]
-    },
-    {
-        "id": "e000000000000411",
-        "type": "function",
-        "z": "e000000000000001",
-        "name": "guardar nó do comando",
-        "func": "// No escolhido para comandar: guarda e pede ao estado as posicoes reais das saidas\nflow.set('no_cmd', msg.payload);\nreturn { topic: 'sel' };\n",
-        "outputs": 1,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 960,
-        "y": 240,
-        "wires": [
-            [
-                "e000000000000410"
-            ]
-        ],
-        "info": ""
     },
     {
         "id": "e000000000000420",
         "type": "function",
         "z": "e000000000000001",
         "name": "montar comando",
-        "func": "// Switch DO1/DO2 -> comando no MQTT. O lora-ponte repete ate 3 vezes e responde em cmd/ack.\n// O switch so muda de posicao quando o STATUS do no confirmar (modo desacoplado).\nconst k = flow.get('no_cmd');\nif (!k) return [null, { payload: 'Escolha um nó aprovado primeiro.' }];\nconst [gw, id] = k.split('/');\nconst canal = Number(msg.topic);\nconst dos = [null, null];\ndos[canal - 1] = msg.payload ? 1 : 0;\n// id do comando: volta no cmd/ack e vai para comando_ack.cmd_id no banco\nconst cid = ((flow.get('cmd_seq') || Math.floor(Date.now() / 1000) % 100000) % 1000000) + 1;\nflow.set('cmd_seq', cid);\nreturn [\n    { topic: `idc/${gw}/node/${id}/cmd`, payload: { do: dos, id: cid } },\n    { payload: `Comando ${cid}: ${msg.payload ? 'ligar' : 'desligar'} DO${canal} do nó ${id}. Aguardando confirmação do nó...` },\n];\n",
-        "outputs": 2,
+        "func": "// Botao de saida no cartao do no -> comando no MQTT. O lora-ponte repete ate 3 vezes e responde em cmd/ack.\n// O cartao so mostra a saida mudada quando o STATUS do no confirmar; ate la fica \"aguardando\".\nconst q = msg.payload || {};\nconst est = flow.get('aoVivo') || { nos: {} };\nconst n = est.nos[q.chave];\nconst canal = Number(q.canal);\nif (!n || ![1, 2].includes(canal)) return null;\n// comandar no nao aprovado contraria a aprovacao (o cartao ja bloqueia; aqui e a garantia)\nif (!n.aprov || n.aprov.cor !== 'verde') return [null, { payload: `Nó ${n.id} não está aprovado: aprove na página Aprovação de nós.` }, null];\nconst valor = q.valor ? 1 : 0;\nconst dos = [null, null];\ndos[canal - 1] = valor;\n// id do comando: volta no cmd/ack e vai para comando_ack.cmd_id no banco\nconst cid = ((flow.get('cmd_seq') || Math.floor(Date.now() / 1000) % 100000) % 1000000) + 1;\nflow.set('cmd_seq', cid);\nreturn [\n    { topic: `idc/${n.gw}/node/${n.id}/cmd`, payload: { do: dos, id: cid } },\n    { payload: `Comando ${cid}: ${valor ? 'ligar' : 'desligar'} DO${canal} do nó ${n.id}. Aguardando confirmação do nó...` },\n    { topic: 'pedido', payload: { chave: q.chave, canal, valor, cid } },\n];\n",
+        "outputs": 3,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
         "finalize": "",
         "libs": [],
         "x": 960,
-        "y": 315,
+        "y": 200,
         "wires": [
             [
                 "e000000000000430"
             ],
             [
                 "e000000000000508"
+            ],
+            [
+                "e000000000000410"
             ]
         ],
         "info": ""
@@ -1893,7 +1770,7 @@
         "type": "ui-text",
         "z": "e000000000000001",
         "group": "e000000000000203",
-        "order": 4,
+        "order": 1,
         "width": "6",
         "height": "1",
         "name": "último pedido",
