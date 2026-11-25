@@ -105,7 +105,7 @@
             }
         ],
         "tabs": [],
-        "order": 1,
+        "order": 4,
         "className": "",
         "visible": "true",
         "disabled": "false"
@@ -142,7 +142,7 @@
             }
         ],
         "tabs": [],
-        "order": 2,
+        "order": 5,
         "className": "",
         "visible": "true",
         "disabled": "false"
@@ -179,7 +179,7 @@
             }
         ],
         "tabs": [],
-        "order": 3,
+        "order": 6,
         "className": "",
         "visible": "true",
         "disabled": "false"
@@ -935,7 +935,8 @@
         "y": 580,
         "wires": [
             [
-                "c000040000000000"
+                "c000040000000000",
+                "e000000000000403"
             ]
         ],
         "name": "nós no cadastro",
@@ -1331,5 +1332,461 @@
         "className": "",
         "value": "payload",
         "valueType": "msg"
+    },
+    {
+        "id": "e000000000000001",
+        "type": "tab",
+        "label": "Ao vivo (MQTT)",
+        "disabled": false,
+        "env": [],
+        "info": "Página Ao vivo: lê direto do Mosquitto (idc/#), sem passar pelo banco.\nO banco continua sendo gravado só pelo db-writer; daqui só sai comando de saída (cmd).\nBroker: servidor mosquitto, usuário nodered. A senha é digitada uma vez no editor e fica no flows_cred.json (fora do git)."
+    },
+    {
+        "id": "e000000000000101",
+        "type": "ui-page",
+        "name": "Ao vivo",
+        "ui": "d0d0d0d000000001",
+        "path": "/ao-vivo",
+        "icon": "access-point",
+        "layout": "grid",
+        "theme": "d0d0d0d000000002",
+        "breakpoints": [
+            {
+                "name": "Default",
+                "px": 0,
+                "cols": 3
+            },
+            {
+                "name": "Tablet",
+                "px": 576,
+                "cols": 6
+            },
+            {
+                "name": "Small Desktop",
+                "px": 768,
+                "cols": 9
+            },
+            {
+                "name": "Desktop",
+                "px": 1024,
+                "cols": 12
+            }
+        ],
+        "order": 1,
+        "className": "",
+        "visible": "true",
+        "disabled": "false"
+    },
+    {
+        "id": "e000000000000201",
+        "type": "ui-group",
+        "name": "Gateway",
+        "page": "e000000000000101",
+        "width": "12",
+        "height": "1",
+        "order": 1,
+        "showTitle": true,
+        "className": "",
+        "visible": true,
+        "disabled": false,
+        "groupType": "default",
+        "keepLoaded": false,
+        "tab": ""
+    },
+    {
+        "id": "e000000000000202",
+        "type": "ui-group",
+        "name": "Nós: sinótico e saídas (ao vivo, pelo MQTT)",
+        "page": "e000000000000101",
+        "width": "12",
+        "height": "1",
+        "order": 2,
+        "showTitle": true,
+        "className": "",
+        "visible": true,
+        "disabled": false,
+        "groupType": "default",
+        "keepLoaded": false,
+        "tab": ""
+    },
+    {
+        "id": "e000000000000203",
+        "type": "ui-group",
+        "name": "Comandos das saídas",
+        "page": "e000000000000101",
+        "width": "6",
+        "height": "1",
+        "order": 3,
+        "showTitle": true,
+        "className": "",
+        "visible": true,
+        "disabled": false,
+        "groupType": "default",
+        "keepLoaded": false,
+        "tab": ""
+    },
+    {
+        "id": "e000000000000204",
+        "type": "ui-group",
+        "name": "Sinal do rádio (RSSI, últimos 30 min)",
+        "page": "e000000000000101",
+        "width": "6",
+        "height": "1",
+        "order": 4,
+        "showTitle": true,
+        "className": "",
+        "visible": true,
+        "disabled": false,
+        "groupType": "default",
+        "keepLoaded": false,
+        "tab": ""
+    },
+    {
+        "id": "e000000000000301",
+        "type": "mqtt-broker",
+        "name": "Mosquitto do gateway",
+        "broker": "mosquitto",
+        "port": "1883",
+        "clientid": "",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": "4",
+        "keepalive": "30",
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    },
+    {
+        "id": "e000000000000400",
+        "type": "comment",
+        "z": "e000000000000001",
+        "name": "Ao vivo: estado da rede direto do MQTT (o banco não entra, só a situação de aprovação)",
+        "info": "Valores, online/offline, saúde do gateway, qualidade do rádio e resultado dos comandos.\nTudo chega pelo mqtt in idc/#; a function 'estado ao vivo' guarda o último estado de cada nó.",
+        "x": 380,
+        "y": 40,
+        "wires": []
+    },
+    {
+        "id": "e000000000000401",
+        "type": "mqtt in",
+        "z": "e000000000000001",
+        "name": "idc/# (tudo do gateway)",
+        "topic": "idc/#",
+        "qos": "1",
+        "datatype": "auto-detect",
+        "broker": "e000000000000301",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 170,
+        "y": 120,
+        "wires": [
+            [
+                "e000000000000410"
+            ]
+        ]
+    },
+    {
+        "id": "e000000000000402",
+        "type": "inject",
+        "z": "e000000000000001",
+        "name": "a cada 2 s (redesenha)",
+        "props": [
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "2",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "1",
+        "topic": "tick",
+        "x": 170,
+        "y": 180,
+        "wires": [
+            [
+                "e000000000000410"
+            ]
+        ]
+    },
+    {
+        "id": "e000000000000403",
+        "type": "function",
+        "z": "e000000000000001",
+        "name": "situação no banco",
+        "func": "// Reaproveita a consulta da pagina de aprovacao: situacao de cada no no banco\nreturn { topic: 'situacao', payload: msg.payload };\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 170,
+        "y": 240,
+        "wires": [
+            [
+                "e000000000000410"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "e000000000000410",
+        "type": "function",
+        "z": "e000000000000001",
+        "name": "estado ao vivo",
+        "func": "// Estado ao vivo da rede, montado so com o que chega pelo MQTT.\n// O banco entra apenas para dizer a situacao de aprovacao de cada no (topic 'situacao').\n// Entradas: mensagens MQTT (idc/<gw>/...), 'tick' (redesenha a cada 2 s), 'situacao',\n//           'pedido' (botao de saida apertado no cartao: fica \"aguardando\" ate o no confirmar).\n// Saidas: 1 gateway, 2 nos (cartoes com sinotico), 3 grafico RSSI, 4 avisos, 5 comandos recentes,\n//         6 texto do ultimo comando.\nconst est = flow.get('aoVivo') || { gw: {}, nos: {}, acks: [], situacao: {}, situacaoTs: 0, avisados: {} };\nest.pend = est.pend || {};   // pedidos de saida sem confirmacao: { 'gw/id': { canal: { valor, cid, ts } } }\nconst agora = Date.now();\nconst avisos = [];\nlet grafico = null, mudouAck = false, textoCmd = null;\nconst ESPERA_MS = 60000;     // lora-ponte tenta 3 vezes; passou disso sem STATUS, desiste de esperar\n\nconst tsDe = (d) => (d && Date.parse(d.ts)) || agora;\nconst no = (gw, id) => (est.nos[gw + '/' + id] = est.nos[gw + '/' + id] || { gw, id, primeiro: agora });\nconst gwDe = (gw) => (est.gw[gw] = est.gw[gw] || { gw });\n\nif (msg.topic === 'situacao') {\n    est.situacao = {};\n    for (const r of msg.payload) est.situacao[r.id] = r.situacao;\n    est.situacaoTs = agora;\n} else if (msg.topic === 'pedido') {\n    const q = msg.payload;\n    (est.pend[q.chave] = est.pend[q.chave] || {})[q.canal] = { valor: q.valor, cid: q.cid, ts: agora };\n} else if (msg.topic !== 'tick') {\n    const p = String(msg.topic).split('/');\n    const d = (msg.payload && typeof msg.payload === 'object') ? msg.payload : {};\n    if (p[0] !== 'idc' || p.length < 4) return null;\n    const gw = p[1];\n    if (p[2] === 'gateway') {\n        const g = gwDe(gw);\n        if (p[3] === 'status') {\n            if (g.servico === true && d.online === false) avisos.push(`Gateway ${gw}: o serviço lora-ponte parou. Nada do rádio chega ao MQTT.`);\n            if (g.servico === false && d.online === true) avisos.push(`Gateway ${gw}: lora-ponte voltou.`);\n            g.servico = d.online; g.servicoTs = agora;\n        } else if (p[3] === 'enlace') {\n            if (g.enlace && g.enlace.ok && d.ok === false) avisos.push(`ALARME gateway ${gw}: sem enlace com o modem LoRa.`);\n            if (g.enlace && !g.enlace.ok && d.ok === true) avisos.push(`Gateway ${gw}: enlace com o modem de volta (${d.canal_ativo}).`);\n            // Quadros sem a assinatura da rede (PR da assinatura): rádio estranho tentando entrar\n            if (g.enlace && typeof d.rx_sem_assinatura === 'number' && d.rx_sem_assinatura > (g.enlace.rx_sem_assinatura || 0))\n                avisos.push(`Gateway ${gw}: ${d.rx_sem_assinatura - (g.enlace.rx_sem_assinatura || 0)} quadro(s) LoRa recusado(s) por falta de assinatura. Algum rádio sem a chave da rede está transmitindo.`);\n            g.enlace = d; g.enlaceTs = agora;\n        } else return null;\n    } else if (p[2] === 'node') {\n        const id = p[3].toUpperCase();\n        const tipo = p.slice(4).join('/');\n        const n = no(gw, id);\n        const k = gw + '/' + id;\n        if (tipo === 'telemetry') {\n            n.tel = d; n.visto = tsDe(d);\n            if (typeof d.rssi === 'number') grafico = { payload: { x: n.visto, y: d.rssi, serie: id } };\n            // saida que o no ja confirmou no STATUS deixa de estar \"aguardando\"\n            const pd = est.pend[k] || {};\n            for (const c of Object.keys(pd)) if (Array.isArray(d.do) && d.do[c - 1] === pd[c].valor) delete pd[c];\n        } else if (tipo === 'status') {\n            if (n.online === true && d.online === false) avisos.push(`Nó ${id} ficou offline (sem notícia há mais de 30 s).`);\n            if (n.online === false && d.online === true) avisos.push(`Nó ${id} voltou a falar.`);\n            n.online = d.online; n.statusTs = tsDe(d);\n        } else if (tipo === 'diag') {\n            n.diag = d;\n        } else if (tipo === 'cmd/ack') {\n            est.acks.unshift({ ts: tsDe(d), no: id, id: d.id, resultado: d.resultado, tentativas: d.tentativas, erro: d.erro });\n            est.acks = est.acks.slice(0, 10);\n            mudouAck = true;\n            textoCmd = { payload: d.resultado === 'ok'\n                ? `Comando ${d.id ?? ''}: confirmado pelo nó ${id} (${d.tentativas} tentativa${d.tentativas === 1 ? '' : 's'}).`\n                : `Comando ${d.id ?? ''} para o nó ${id}: ${d.resultado}${d.erro ? ' (' + d.erro + ')' : ''}.` };\n            if (d.resultado !== 'ok') {\n                const pd = est.pend[k] || {};\n                for (const c of Object.keys(pd)) if (pd[c].cid === d.id) delete pd[c];\n            }\n            if (d.resultado !== 'ok') avisos.push(`Comando ${d.id ?? ''} para o nó ${id}: ${d.resultado}${d.erro ? ' (' + d.erro + ')' : ''}.`);\n        } else if (tipo === 'info') {\n            n.info = d;\n        } else if (tipo === 'ota/estado') {\n            n.ota = d;\n        } else {\n            return null;   // cmd e cmd/do/<n> sao pedidos, nao estado\n        }\n    } else return null;\n}\n\n// ---- situacao de aprovacao de cada no (o banco responde a cada 5 s)\nconst bancoOk = est.situacaoTs && agora - est.situacaoTs < 30000;\nfunction aprovacao(n) {\n    if (!bancoOk) return { texto: 'banco sem resposta', cor: 'cinza' };\n    const s = est.situacao[n.id];\n    if (s === 'aprovado') return { texto: 'aprovado', cor: 'verde' };\n    if (s === 'pendente') return { texto: 'aguardando aprovação', cor: 'amarelo' };\n    if (s === 'rejeitado') return { texto: 'rejeitado', cor: 'vermelho' };\n    if (n.tel && agora - Math.max(n.primeiro, est.situacaoTs - 30000) > 20000)\n        return { texto: 'fora do banco: veja o db-writer', cor: 'vermelho' };\n    return { texto: 'verificando no banco', cor: 'cinza' };\n}\n\nconst lista = Object.values(est.nos).sort((a, b) => (a.gw + a.id).localeCompare(b.gw + b.id));\nfor (const n of lista) {\n    const a = aprovacao(n);\n    const k = n.gw + '/' + n.id;\n    if (a.cor === 'amarelo' && est.avisados[k] !== a.texto) avisos.push(`Nó ${n.id} está transmitindo e aguarda aprovação (página Aprovação de nós).`);\n    if (a.texto.startsWith('fora do banco') && est.avisados[k] !== a.texto) avisos.push(`Nó ${n.id} chega pelo MQTT mas não foi cadastrado no banco. Veja: docker compose logs db-writer`);\n    if (a.cor !== 'cinza') est.avisados[k] = a.texto;\n    n.aprov = a;\n}\n\nfor (const k of Object.keys(est.pend)) for (const c of Object.keys(est.pend[k])) {\n    if (agora - est.pend[k][c].ts > ESPERA_MS) {\n        avisos.push(`Nó ${k.split('/')[1]}: DO${c} não confirmou em ${ESPERA_MS / 1000} s.`);\n        delete est.pend[k][c];\n    }\n}\n\nconst seg = (t) => t ? Math.max(0, Math.round((agora - t) / 1000)) : null;\nconst nosSaida = lista.map(n => {\n    const t = n.tel || {};\n    const dg = n.diag || {};\n    const online = n.online ?? (n.visto ? agora - n.visto < 35000 : false);\n    const total = (dg.recebidos || 0) + (dg.perdidos || 0);\n    return {\n        chave: n.gw + '/' + n.id, id: n.id, gw: n.gw, online,\n        ha_s: seg(n.visto), motivo: t.motivo || '—',\n        di: t.di || [], do: t.do || [],\n        ai: (t.ai_mv || []).map(v => v == null ? null : v / 1000),\n        pend: [1, 2].map(c => { const q = (est.pend[n.gw + '/' + n.id] || {})[c]; return q ? q.valor : null; }),\n        rssi_n: typeof (t.rssi ?? dg.rssi) === 'number' ? (t.rssi ?? dg.rssi) : null,\n        rssi: t.rssi ?? dg.rssi ?? '—', snr: t.snr ?? dg.snr ?? '—',\n        recebidos: dg.recebidos ?? '—', perdidos: dg.perdidos ?? '—', duplicados: dg.duplicados ?? '—',\n        perda: total ? (100 * (dg.perdidos || 0) / total).toFixed(1) + ' %' : '—',\n        fw: (n.info && n.info.fw) || null,\n        aprov: n.aprov,\n    };\n});\n\nconst gwSaida = Object.values(est.gw).map(g => {\n    const e = g.enlace || {};\n    const enlaceVelho = !g.enlaceTs || agora - g.enlaceTs > 30000;   // o lora-ponte publica a cada 10 s\n    return {\n        gw: g.gw,\n        servico: g.servico,\n        enlace_ok: g.servico === false ? null : (enlaceVelho ? null : !!e.ok),\n        canal: e.canal_ativo || '—',\n        canais: (e.canais || []).map(c => ({ nome: c.nome, ok: !!c.modem_ok, hb: c.hb_ha_s })),\n        modem_fw: (e.modem && ((e.modem.boot && e.modem.boot.fw) || e.modem.fw)) || '—',\n        modem_uptime: e.modem && typeof e.modem.uptime_s === 'number' ? Math.round(e.modem.uptime_s / 60) + ' min' : '—',\n        tx_sem_canal: e.tx_sem_canal ?? '—',\n        recusados: e.rx_sem_assinatura ?? '—',\n        ha_s: seg(g.enlaceTs),\n        nos_online: lista.filter(n => n.gw === g.gw && n.online).length,\n        nos_total: lista.filter(n => n.gw === g.gw).length,\n    };\n});\n\nconst acksMsg = mudouAck || msg.topic === 'tick' && !est.acksEnviados ? (est.acksEnviados = true, {\n    payload: est.acks.map(a => ({\n        'Hora': new Date(a.ts).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' }),\n        'Nó': a.no, 'Comando': a.id ?? '—', 'Resultado': a.resultado,\n        'Tentativas': a.tentativas ?? '—', 'Erro': a.erro || '',\n    })),\n}) : null;\n\nflow.set('aoVivo', est);\nreturn [{ payload: gwSaida }, { payload: nosSaida }, grafico, avisos.map(t => ({ payload: t })),\n        acksMsg, textoCmd];\n",
+        "outputs": 6,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 430,
+        "y": 180,
+        "wires": [
+            [
+                "e000000000000501"
+            ],
+            [
+                "e000000000000502"
+            ],
+            [
+                "e000000000000503"
+            ],
+            [
+                "b0001f0000000000"
+            ],
+            [
+                "e000000000000507"
+            ],
+            [
+                "e000000000000508"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "e000000000000501",
+        "type": "ui-template",
+        "z": "e000000000000001",
+        "group": "e000000000000201",
+        "page": "",
+        "ui": "",
+        "name": "gateway",
+        "order": 1,
+        "width": "0",
+        "height": "0",
+        "head": "",
+        "format": "<template>\n  <div class=\"av\">\n    <div v-if=\"!msg.payload || !msg.payload.length\" class=\"av-vazio\">\n      Nenhuma notícia do gateway ainda. O lora-ponte publica o estado do enlace a cada 10 s.\n    </div>\n    <div v-for=\"g in msg.payload\" :key=\"g.gw\" class=\"av-gw\">\n      <div class=\"av-item\">\n        <span class=\"av-rot\">Serviço lora-ponte ({{ g.gw }})</span>\n        <span class=\"av-chip\" :class=\"g.servico === true ? 'verde' : g.servico === false ? 'vermelho' : 'cinza'\">\n          {{ g.servico === true ? 'rodando' : g.servico === false ? 'parado' : 'sem notícia' }}</span>\n      </div>\n      <div class=\"av-item\">\n        <span class=\"av-rot\">Enlace Pi ↔ modem LoRa</span>\n        <span class=\"av-chip\" :class=\"g.enlace_ok === true ? 'verde' : g.enlace_ok === false ? 'vermelho' : 'cinza'\">\n          {{ g.enlace_ok === true ? 'ok via ' + g.canal : g.enlace_ok === false ? 'SEM ENLACE' : 'sem notícia' }}</span>\n      </div>\n      <div class=\"av-item\">\n        <span class=\"av-rot\">Nós online</span><b>{{ g.nos_online }} de {{ g.nos_total }}</b>\n      </div>\n      <div class=\"av-item\" v-for=\"c in g.canais\" :key=\"c.nome\">\n        <span class=\"av-rot\">Canal {{ c.nome }}</span>\n        <span>{{ c.ok ? 'modem respondendo' : 'sem heartbeat' }}<span v-if=\"c.hb !== null\"> · último HB há {{ c.hb }} s</span></span>\n      </div>\n      <div class=\"av-item\"><span class=\"av-rot\">Modem (firmware · ligado há)</span><span>{{ g.modem_fw }} · {{ g.modem_uptime }}</span></div>\n      <div class=\"av-item\"><span class=\"av-rot\">Quadros sem enlace para transmitir</span><span>{{ g.tx_sem_canal }}</span></div>\n      <div class=\"av-item\"><span class=\"av-rot\">Quadros recusados (sem assinatura)</span>\n        <span class=\"av-chip\" :class=\"g.recusados > 0 ? 'amarelo' : 'cinza'\">{{ g.recusados }}</span></div>\n      <div class=\"av-item\"><span class=\"av-rot\">Atualizado</span><span>{{ g.ha_s === null ? '—' : 'há ' + g.ha_s + ' s' }}</span></div>\n    </div>\n  </div>\n</template>\n<style>\n.av { width: 100%; }\n.av-vazio { color: #6b7280; padding: 8px 0; }\n.av-gw { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 24px; }\n.av-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid #eceef2; }\n.av-rot { color: #4b5563; }\n.av-chip { padding: 2px 10px; border-radius: 99px; font-size: 0.85em; font-weight: 600; white-space: nowrap; }\n.av-chip.verde { background: #e3f4ea; color: #1e6b3a; }\n.av-chip.vermelho { background: #fde6e6; color: #a32020; }\n.av-chip.amarelo { background: #fff4d6; color: #8a5a00; }\n.av-chip.cinza { background: #eef0f3; color: #4b5563; }\n</style>\n",
+        "storeOutMessages": true,
+        "passthru": false,
+        "resendOnRefresh": true,
+        "templateScope": "local",
+        "className": "",
+        "x": 720,
+        "y": 80,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "e000000000000502",
+        "type": "ui-template",
+        "z": "e000000000000001",
+        "group": "e000000000000202",
+        "page": "",
+        "ui": "",
+        "name": "cartões dos nós (sinótico + botões DO)",
+        "order": 1,
+        "width": "0",
+        "height": "0",
+        "head": "",
+        "format": "<template>\n  <div class=\"avn\">\n    <div v-if=\"!msg.payload || !msg.payload.length\" class=\"avn-vazio\">\n      Nenhum nó ouvido ainda. Cada nó aparece aqui na primeira telemetria que o lora-ponte publicar, mesmo antes de ser aprovado.\n    </div>\n    <div class=\"avn-grade\">\n      <div v-for=\"n in msg.payload\" :key=\"n.chave\" class=\"avn-card\" :class=\"{ off: !n.online }\">\n        <div class=\"avn-topo\">\n          <b class=\"avn-id\">{{ n.id }}</b>\n          <span class=\"avn-chip\" :class=\"n.online ? 'verde' : 'vermelho'\">{{ n.online ? 'online' : 'offline' }}</span>\n          <span class=\"avn-chip\" :class=\"n.aprov ? n.aprov.cor : 'cinza'\">{{ n.aprov ? n.aprov.texto : '' }}</span>\n        </div>\n        <div class=\"avn-sub\">último contato {{ n.ha_s === null ? '—' : 'há ' + n.ha_s + ' s' }} · {{ n.motivo }}<span v-if=\"n.fw\"> · fw {{ n.fw }}</span></div>\n\n        <!-- Sinótico: entradas à esquerda, o nó no meio, saídas a relé à direita -->\n        <svg class=\"avn-sin\" viewBox=\"0 0 320 150\" role=\"img\" :aria-label=\"'Sinótico do nó ' + n.id\">\n          <g v-for=\"i in 4\" :key=\"'di' + i\">\n            <circle :cx=\"16\" :cy=\"y(i, 4)\" r=\"8\" :class=\"['lamp', n.di[i - 1] === 1 ? 'di-on' : 'lamp-off']\"/>\n            <text :x=\"30\" :y=\"y(i, 4) + 4\" class=\"rot\">DI{{ i }}</text>\n            <line :x1=\"56\" :y1=\"y(i, 4)\" x2=\"100\" :y2=\"y(i, 4)\" :class=\"n.di[i - 1] === 1 ? 'fio di-fio' : 'fio'\"/>\n          </g>\n          <rect x=\"100\" y=\"16\" width=\"120\" height=\"118\" rx=\"8\" class=\"caixa\"/>\n          <line x1=\"204\" y1=\"16\" x2=\"204\" y2=\"4\" class=\"fio\"/>\n          <circle cx=\"204\" cy=\"4\" r=\"2.5\" class=\"ant\"/>\n          <rect v-for=\"b in 4\" :key=\"'b' + b\" :x=\"110 + (b - 1) * 7\" :y=\"38 - b * 4\" width=\"5\" :height=\"b * 4\"\n                :class=\"b <= barras(n.rssi_n) ? 'barra-on ' + corSinal(n.rssi_n) : 'barra-off'\"/>\n          <text x=\"160\" y=\"66\" class=\"no-id\">{{ n.id }}</text>\n          <text x=\"160\" y=\"82\" class=\"no-sub\">Heltec V3 · {{ n.gw }}</text>\n          <g v-for=\"(v, i) in [0, 1]\" :key=\"'ai' + i\">\n            <text x=\"110\" :y=\"104 + i * 16\" class=\"rot-p\">AI{{ i + 1 }}</text>\n            <rect x=\"130\" :y=\"97 + i * 16\" width=\"60\" height=\"8\" rx=\"2\" class=\"ai-fundo\"/>\n            <rect x=\"130\" :y=\"97 + i * 16\" :width=\"aiLarg(n.ai[i])\" height=\"8\" rx=\"2\" class=\"ai-barra\"/>\n            <text x=\"212\" :y=\"104 + i * 16\" class=\"rot-v\">{{ n.ai[i] == null ? '—' : n.ai[i].toFixed(1) + ' V' }}</text>\n          </g>\n          <g v-for=\"j in 2\" :key=\"'do' + j\">\n            <line x1=\"220\" :y1=\"yDo(j)\" x2=\"240\" :y2=\"yDo(j)\" :class=\"ligado(n, j) ? 'fio do-fio' : 'fio'\"/>\n            <circle cx=\"242\" :cy=\"yDo(j)\" r=\"2.5\" class=\"term\"/>\n            <line x1=\"242\" :y1=\"yDo(j)\" :x2=\"ligado(n, j) ? 270 : 266\" :y2=\"ligado(n, j) ? yDo(j) : yDo(j) - 12\"\n                  :class=\"ligado(n, j) ? 'contato do-fio' : 'contato'\"/>\n            <circle cx=\"272\" :cy=\"yDo(j)\" r=\"2.5\" class=\"term\"/>\n            <line x1=\"274\" :y1=\"yDo(j)\" x2=\"290\" :y2=\"yDo(j)\" :class=\"ligado(n, j) ? 'fio do-fio' : 'fio'\"/>\n            <circle cx=\"304\" :cy=\"yDo(j)\" r=\"8\" :class=\"['lamp', ligado(n, j) ? 'do-on' : 'lamp-off', esperando(n, j) ? 'pisca' : '']\"/>\n            <text x=\"256\" :y=\"yDo(j) - 18\" class=\"rot\">DO{{ j }}</text>\n          </g>\n        </svg>\n\n        <div class=\"avn-cmd\">\n          <button v-for=\"j in 2\" :key=\"'bt' + j\" class=\"avn-bt\" :class=\"{ on: ligado(n, j), esp: esperando(n, j) }\"\n                  :disabled=\"!podeComandar(n) || esperando(n, j)\" :title=\"motivoBloqueio(n)\"\n                  @click=\"comandar(n, j)\">\n            <span class=\"avn-bt-rot\">DO{{ j }} {{ ligado(n, j) ? 'ligada' : 'desligada' }}</span>\n            <span class=\"avn-bt-acao\">{{ esperando(n, j) ? 'aguardando nó…' : (ligado(n, j) ? 'Desligar' : 'Ligar') }}</span>\n          </button>\n        </div>\n        <div v-if=\"!podeComandar(n)\" class=\"avn-sub\">{{ motivoBloqueio(n) }}</div>\n\n        <div class=\"avn-radio\">\n          <span>RSSI <b>{{ n.rssi }}</b> dBm</span><span>SNR <b>{{ n.snr }}</b> dB</span>\n          <span>perda <b>{{ n.perda }}</b></span>\n        </div>\n        <div class=\"avn-sub\">recebidos {{ n.recebidos }} · perdidos {{ n.perdidos }} · duplicados {{ n.duplicados }}</div>\n      </div>\n    </div>\n  </div>\n</template>\n<script>\nexport default {\n  data() { return { clique: {} } },\n  methods: {\n    y(i, total) { return 22 + (i - 1) * (106 / (total - 1)) },\n    yDo(j) { return j === 1 ? 52 : 98 },\n    barras(r) { if (r == null) return 0; return r > -70 ? 4 : r > -85 ? 3 : r > -100 ? 2 : 1 },\n    corSinal(r) { return r == null ? '' : r > -85 ? 'bom' : r > -100 ? 'medio' : 'ruim' },\n    aiLarg(v) { return v == null ? 0 : Math.max(0, Math.min(60, v / 10 * 60)) },\n    ligado(n, j) { return (n.do || [])[j - 1] === 1 },\n    // aguardando: pedido feito e o nó ainda não confirmou no STATUS (ou clique de agora há pouco)\n    esperando(n, j) {\n      const t = this.clique[n.chave + j];\n      return (n.pend && n.pend[j - 1] != null) || (t && Date.now() - t < 3000);\n    },\n    podeComandar(n) { return n.online && n.aprov && n.aprov.cor === 'verde' },\n    motivoBloqueio(n) {\n      if (!n.aprov || n.aprov.cor !== 'verde') return 'Só nós aprovados podem ser comandados (página Aprovação de nós).';\n      if (!n.online) return 'Nó offline: o comando não chegaria.';\n      return '';\n    },\n    comandar(n, j) {\n      this.clique = { ...this.clique, [n.chave + j]: Date.now() };\n      this.send({ payload: { chave: n.chave, canal: j, valor: this.ligado(n, j) ? 0 : 1 } });\n    },\n  },\n}\n</script>\n<style>\n.avn { width: 100%; }\n.avn-vazio { color: #6b7280; padding: 8px 0; }\n.avn-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }\n.avn-card { border: 1px solid #d9d9e0; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }\n.avn-card.off { border-color: #e7a3a3; background: #fff8f8; }\n.avn-topo { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }\n.avn-id { font-size: 1.25em; font-family: ui-monospace, Consolas, monospace; margin-right: auto; }\n.avn-sub { color: #6b7280; font-size: 0.85em; }\n.avn-sin { width: 100%; height: auto; display: block; }\n.avn-sin .caixa { fill: #f4f6f9; stroke: #9aa3ae; stroke-width: 1.5; }\n.avn-sin .fio { stroke: #b6bcc5; stroke-width: 2; }\n.avn-sin .di-fio { stroke: #2e9e5b; }\n.avn-sin .do-fio { stroke: #1d4e89; }\n.avn-sin .contato { stroke: #6b7280; stroke-width: 2.5; stroke-linecap: round; }\n.avn-sin .term { fill: #fff; stroke: #6b7280; stroke-width: 1.5; }\n.avn-sin .ant { fill: #6b7280; }\n.avn-sin .lamp { stroke-width: 1.5; }\n.avn-sin .lamp-off { fill: #eef0f3; stroke: #c4c9d0; }\n.avn-sin .di-on { fill: #2e9e5b; stroke: #22804a; }\n.avn-sin .do-on { fill: #1d4e89; stroke: #163c69; }\n.avn-sin .pisca { animation: avn-pisca 0.9s ease-in-out infinite alternate; }\n@keyframes avn-pisca { from { opacity: 1; } to { opacity: 0.35; } }\n@media (prefers-reduced-motion: reduce) { .avn-sin .pisca { animation: none; stroke: #c98a00; stroke-width: 3; } }\n.avn-sin .rot { font-size: 11px; fill: #4b5563; font-weight: 600; }\n.avn-sin .rot-p { font-size: 10px; fill: #4b5563; font-weight: 600; }\n.avn-sin .rot-v { font-size: 10px; fill: #1f2937; text-anchor: end; font-family: ui-monospace, Consolas, monospace; }\n.avn-sin .no-id { font-size: 20px; text-anchor: middle; font-family: ui-monospace, Consolas, monospace; font-weight: 700; fill: #1f2937; }\n.avn-sin .no-sub { font-size: 9px; text-anchor: middle; fill: #6b7280; }\n.avn-sin .barra-off { fill: #dde1e6; }\n.avn-sin .barra-on.bom { fill: #2e9e5b; }\n.avn-sin .barra-on.medio { fill: #d39b00; }\n.avn-sin .barra-on.ruim { fill: #c0392b; }\n.avn-sin .ai-fundo { fill: #e3e6ea; }\n.avn-sin .ai-barra { fill: #6a8caf; }\n.avn-cmd { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }\n.avn-bt { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; min-height: 44px;\n  border: 1px solid #c4c9d0; border-radius: 6px; background: #fff; cursor: pointer; text-align: left; font: inherit; }\n.avn-bt:hover:not(:disabled) { border-color: #1d4e89; }\n.avn-bt:focus-visible { outline: 2px solid #1d4e89; outline-offset: 2px; }\n.avn-bt.on { background: #e8eef6; border-color: #1d4e89; }\n.avn-bt.esp { border-style: dashed; border-color: #c98a00; }\n.avn-bt:disabled { cursor: not-allowed; opacity: 0.6; }\n.avn-bt-rot { font-size: 0.75em; color: #6b7280; }\n.avn-bt-acao { font-weight: 600; color: #1d4e89; }\n.avn-radio { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.9em; }\n.avn-chip { padding: 2px 10px; border-radius: 99px; font-size: 0.8em; font-weight: 600; white-space: nowrap; }\n.avn-chip.verde { background: #e3f4ea; color: #1e6b3a; }\n.avn-chip.vermelho { background: #fde6e6; color: #a32020; }\n.avn-chip.amarelo { background: #fff4d6; color: #8a5a00; }\n.avn-chip.cinza { background: #eef0f3; color: #4b5563; }\n</style>\n",
+        "storeOutMessages": true,
+        "passthru": false,
+        "resendOnRefresh": true,
+        "templateScope": "local",
+        "className": "",
+        "x": 720,
+        "y": 130,
+        "wires": [
+            [
+                "e000000000000420"
+            ]
+        ]
+    },
+    {
+        "id": "e000000000000503",
+        "type": "ui-chart",
+        "z": "e000000000000001",
+        "group": "e000000000000204",
+        "name": "RSSI por nó",
+        "label": "",
+        "order": 1,
+        "chartType": "line",
+        "category": "serie",
+        "categoryType": "property",
+        "xAxisLabel": "",
+        "xAxisProperty": "x",
+        "xAxisPropertyType": "property",
+        "xAxisType": "time",
+        "xAxisFormat": "",
+        "xAxisFormatType": "auto",
+        "xmin": "",
+        "xmax": "",
+        "yAxisLabel": "dBm",
+        "yAxisProperty": "y",
+        "yAxisPropertyType": "property",
+        "ymin": "",
+        "ymax": "",
+        "bins": 10,
+        "action": "append",
+        "stackSeries": false,
+        "pointShape": "circle",
+        "pointRadius": "2",
+        "showLegend": true,
+        "removeOlder": "30",
+        "removeOlderUnit": "60",
+        "removeOlderPoints": "",
+        "colors": [
+            "#1d4e89",
+            "#d62728",
+            "#2ca02c",
+            "#ff7f0e",
+            "#9467bd",
+            "#8c564b",
+            "#e377c2",
+            "#7f7f7f",
+            "#17becf"
+        ],
+        "textColor": [
+            "#666666"
+        ],
+        "textColorDefault": true,
+        "gridColor": [
+            "#e5e5e5"
+        ],
+        "gridColorDefault": true,
+        "width": "6",
+        "height": "5",
+        "className": "",
+        "interpolation": "linear",
+        "x": 720,
+        "y": 180,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "e000000000000507",
+        "type": "ui-table",
+        "z": "e000000000000001",
+        "group": "e000000000000203",
+        "name": "comandos recentes",
+        "label": "Comandos recentes (cmd/ack)",
+        "order": 2,
+        "width": "6",
+        "height": "0",
+        "maxrows": 0,
+        "passthru": false,
+        "autocols": true,
+        "showSearch": false,
+        "deselect": true,
+        "selectionType": "none",
+        "columns": [],
+        "mobileBreakpoint": "sm",
+        "mobileBreakpointType": "defaults",
+        "action": "replace",
+        "className": "",
+        "x": 730,
+        "y": 280,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "e000000000000420",
+        "type": "function",
+        "z": "e000000000000001",
+        "name": "montar comando",
+        "func": "// Botao de saida no cartao do no -> comando no MQTT. O lora-ponte repete ate 3 vezes e responde em cmd/ack.\n// O cartao so mostra a saida mudada quando o STATUS do no confirmar; ate la fica \"aguardando\".\nconst q = msg.payload || {};\nconst est = flow.get('aoVivo') || { nos: {} };\nconst n = est.nos[q.chave];\nconst canal = Number(q.canal);\nif (!n || ![1, 2].includes(canal)) return null;\n// comandar no nao aprovado contraria a aprovacao (o cartao ja bloqueia; aqui e a garantia)\nif (!n.aprov || n.aprov.cor !== 'verde') return [null, { payload: `Nó ${n.id} não está aprovado: aprove na página Aprovação de nós.` }, null];\nconst valor = q.valor ? 1 : 0;\nconst dos = [null, null];\ndos[canal - 1] = valor;\n// id do comando: volta no cmd/ack e vai para comando_ack.cmd_id no banco\nconst cid = ((flow.get('cmd_seq') || Math.floor(Date.now() / 1000) % 100000) % 1000000) + 1;\nflow.set('cmd_seq', cid);\nreturn [\n    { topic: `idc/${n.gw}/node/${n.id}/cmd`, payload: { do: dos, id: cid } },\n    { payload: `Comando ${cid}: ${valor ? 'ligar' : 'desligar'} DO${canal} do nó ${n.id}. Aguardando confirmação do nó...` },\n    { topic: 'pedido', payload: { chave: q.chave, canal, valor, cid } },\n];\n",
+        "outputs": 3,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 960,
+        "y": 200,
+        "wires": [
+            [
+                "e000000000000430"
+            ],
+            [
+                "e000000000000508"
+            ],
+            [
+                "e000000000000410"
+            ]
+        ],
+        "info": ""
+    },
+    {
+        "id": "e000000000000430",
+        "type": "mqtt out",
+        "z": "e000000000000001",
+        "name": "idc/<gw>/node/<id>/cmd",
+        "topic": "",
+        "qos": "1",
+        "retain": "false",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "e000000000000301",
+        "x": 1190,
+        "y": 300,
+        "wires": []
+    },
+    {
+        "id": "e000000000000508",
+        "type": "ui-text",
+        "z": "e000000000000001",
+        "group": "e000000000000203",
+        "order": 1,
+        "width": "6",
+        "height": "1",
+        "name": "último pedido",
+        "label": "",
+        "format": "{{msg.payload}}",
+        "layout": "row-left",
+        "style": false,
+        "font": "",
+        "fontSize": 14,
+        "color": "#4b5563",
+        "wrapText": true,
+        "className": "",
+        "value": "payload",
+        "valueType": "msg",
+        "x": 1180,
+        "y": 350,
+        "wires": []
     }
 ]

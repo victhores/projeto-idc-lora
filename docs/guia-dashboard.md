@@ -13,15 +13,18 @@ já existe, como rodar e o que falta fazer em cada requisito. Detalhes do banco 
   como arquivo de flows. Cada *Deploy* grava direto no repositório; é só fazer commit.
 - **Conexão com o banco sem senha no flow.** O nó de configuração *Banco do projeto (variáveis PG\*)*
   lê host, usuário e senha das variáveis de ambiente que o compose passa.
-- **Telas de exemplo** na aba *Banco – exemplo (Lucas)*, todas lendo o PostgreSQL:
+- **Telas de exemplo** na aba *Banco – exemplo (Lucas)*, lendo o PostgreSQL, e a página *Ao vivo* na
+  aba *Ao vivo (MQTT)*, lendo direto do Mosquitto:
 
 | Página | O que mostra | Requisito |
 | --- | --- | --- |
+| Ao vivo (MQTT) | saúde do gateway (serviço lora-ponte, enlace com o modem, canais, modem); um cartão por nó com sinótico (entradas, o nó com barras de sinal e analógicas, saídas a relé), botões das saídas no próprio cartão com confirmação, online/offline, RSSI, SNR, perda e situação de aprovação; gráfico de RSSI de 30 min; comandos recentes; avisos de queda, de nó aguardando aprovação e de nó que não chegou ao banco | RF13, RF14, RF17, RNF01 |
 | Visão geral | aviso de nós aguardando aprovação; estado de cada nó (online, último contato, RSSI) e diagnóstico de 24 h | RF13, RF17 |
 | Nó | escolha do nó; valores atuais de cada canal com nome e unidade; gráfico das analógicas na última hora | RF11, RF16 |
 | Aprovação de nós | nós novos detectados (primeiro e último contato, RSSI) com *Aprovar* / *Rejeitar*; nós já decididos com *Voltar para aguardando* | RNF10, RNF11 |
 
-Todas as telas, menos a de aprovação, mostram **só nós aprovados**. Não há tela para editar nomes,
+As telas do banco, menos a de aprovação, mostram **só nós aprovados**. A *Ao vivo* mostra todo nó que
+o lora-ponte ouvir, com a situação de aprovação no cartão, mas só deixa comandar nós aprovados. Não há tela para editar nomes,
 unidades ou escalas: isso não fica na mão de quem usa o dashboard (ver
 [Aprovação de nós](banco-de-dados.md#aprovação-de-nós)).
 
@@ -54,6 +57,11 @@ LORA_CANAIS=udp:127.0.0.1:1700 .venv/bin/python -m lora_ponte
 # terminal B: o modem falso
 .venv/bin/python -m lora_ponte.simulador --udp 127.0.0.1:1700 --nos 3
 ```
+
+**Senha do MQTT (uma vez só):** no editor, abra o nó de configuração *Mosquitto do gateway* (aba
+*Ao vivo (MQTT)*, em qualquer nó `mqtt`), preencha usuário `nodered` e a senha criada no `passwd` do
+Mosquitto e faça *Deploy*. Ela fica em `cloud/node-red/flows_cred.json`, que não vai para o git. Sem
+isso a página *Ao vivo* fica vazia e o nó `mqtt` mostra "desconectado".
 
 Os nós aparecem como **aguardando aprovação**: aprove-os na página *Aprovação de nós* para os dados
 começarem a ser gravados. O `1111` já vem com nomes de exemplo ("Bancada 1"); os outros com nomes
@@ -109,10 +117,22 @@ flow: fica testada no banco e documentada.
 | cadastro: nomes, unidades, escalas | enviar comando (`cmd`) e receber a confirmação (`cmd/ack`) |
 | diagnóstico de períodos (24 h) | alarme instantâneo de nó offline (`status` retido) |
 
-As telas de exemplo atualizam a cada 5 s pelo banco. Se a meta de 2 s for medida (teste V07), ligue
-também um `mqtt in` em `idc/+/node/+/telemetry` para atualizar os valores na hora. Usuário MQTT:
-`nodered` (senha no `passwd` do Mosquitto; digite no nó de configuração do broker; ela fica em
-`flows_cred.json`, que não vai para o git).
+As telas do banco atualizam a cada 5 s. A página *Ao vivo* assina `idc/#` e atualiza na hora; o
+Node-RED **não grava nada** no banco por ela (quem grava continua sendo o db-writer). Como funciona:
+
+- A function *estado ao vivo* guarda o último estado de cada nó e do gateway (os tópicos de estado são
+  retidos, então tudo aparece logo ao abrir) e redesenha a cada 2 s.
+- A situação de aprovação vem da mesma consulta da página *Aprovação de nós*. Se um nó chega pelo MQTT
+  e em 20 s não aparece no banco, o cartão mostra "fora do banco" e sai um aviso: o db-writer não está
+  gravando (`docker compose logs db-writer`).
+- Cada cartão tem um **sinótico**: DI1–DI4 à esquerda (lâmpada verde = ligada), o nó no meio com
+  barras de sinal pelo RSSI e as analógicas AI1/AI2 em barra de 0 a 10 V, e DO1/DO2 à direita como
+  contato de relé (fechado e azul = ligado).
+- Os botões **Ligar/Desligar** ficam no cartão do nó. O clique publica `{"do": [1, null], "id": N}` em
+  `idc/<gw>/node/<id>/cmd`, mas o sinótico e o botão só mudam quando o STATUS do nó mostrar a saída
+  mudada; até lá o botão mostra "aguardando nó…" e a lâmpada pisca. Se o `cmd/ack` vier com falha, ou
+  passar 60 s sem confirmação, sai um aviso. Os botões ficam bloqueados em nó não aprovado ou offline.
+  O resultado de cada comando aparece em *Comandos das saídas*.
 
 ## O que falta (parte do Bruno)
 
@@ -120,11 +140,11 @@ também um `mqtt in` em `idc/+/node/+/telemetry` para atualizar os valores na ho
 | --- | --- | --- |
 | RF11 painel por nó gerado pelo cadastro | exemplo pronto (página Nó) | ajustar visual; ex.: indicadores em vez de tabela |
 | RF12 editar nome, descrição e unidade | **retirado do dashboard** (decisão de 19/11: cadastro não fica na mão do usuário) | só por SQL do administrador; nós novos entram por aprovação |
-| RF13 estado, RSSI e último contato | exemplo pronto (Visão geral) | destacar offline (cor) e, se preciso, MQTT ao vivo |
-| RF14 escrever saídas com confirmação | **a fazer** (o `lora-ponte` já aceita comandos) | `ui-switch` → `mqtt out` em `idc/gw1/node/<id>/cmd/do/1` com `true`/`false`, ou `cmd` com `{"do": [1, null], "id": 17}`; mostrar o `cmd/ack` (`ok` / `falhou`). O db-writer já grava cada confirmação em `comando_ack` |
+| RF13 estado, RSSI e último contato | pronto: Visão geral (banco) e Ao vivo (MQTT, offline em vermelho) | ajustar visual |
+| RF14 escrever saídas com confirmação | pronto (página Ao vivo): botões no cartão do nó, só mudam com o STATUS do nó + `cmd/ack` | conferir na bancada com o nó real |
 | RF16 gráfico de tendência | exemplo pronto (página Nó, 1 h) | escolher período (1 h, 24 h) e canais |
-| RF17 diagnósticos | exemplo pronto (24 h): perdidos, quedas, reinícios, comandos sem ACK | alarme do enlace com o modem (`gateway/enlace` ao vivo, histórico em `status_enlace`) |
-| RNF01 / V07 latência até 2 s | a medir | se o banco não bastar, MQTT ao vivo |
+| RF17 diagnósticos | pronto: 24 h pelo banco; enlace com o modem e perda por nó ao vivo | — |
+| RNF01 / V07 latência até 2 s | página Ao vivo atualiza na chegada da mensagem | medir na bancada |
 
 ## Regras combinadas
 
