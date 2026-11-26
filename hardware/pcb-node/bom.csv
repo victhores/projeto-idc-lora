@@ -28,7 +28,7 @@ Qtd,Referencias,Valor,Footprint,Montar
 1,JP2,MODO DO1: 24V|COM|0V,PinHeader_1x03_P2.54mm_Vertical,sim
 1,JP3,MODO DO2: 24V|COM|0V,PinHeader_1x03_P2.54mm_Vertical,sim
 2,K1 K2,SRD-05VDC-SL-C,Relay_SPDT_SANYOU_SRD_Series_Form_C,sim
-2,Q1 Q2,BC337,TO-92_Inline,sim
+2,Q1 Q2,BC337,TO-92_Inline_Wide,sim
 7,R1 R11 R12 R13 R14 R35 R36,2k2,R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal,sim
 1,R2,100k 1%,R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal,sim
 3,R3 R43 R44,10k 1%,R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal,sim

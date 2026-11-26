@@ -11398,8 +11398,8 @@
     (uuid "21351a17-a8d5-5f13-9891-6f067578296f")
   )
   (symbol
-    (lib_id "power:+3V3")
-    (at 318.77 100.33 90)
+    (lib_id "power:GND")
+    (at 318.77 100.33 270)
     (unit 1)
     (in_bom yes)
     (on_board yes)
@@ -11414,7 +11414,7 @@
         hide
       )
     )
-    (property "Value" "+3V3"
+    (property "Value" "GND"
       (at 314.77 100.33 0)
       (effects
         (font
@@ -11464,8 +11464,8 @@
     (uuid "d80490cf-c4ea-5100-b8df-6d054e0d443f")
   )
   (symbol
-    (lib_id "power:GND")
-    (at 318.77 102.87 270)
+    (lib_id "power:+3V3")
+    (at 318.77 102.87 90)
     (unit 1)
     (in_bom yes)
     (on_board yes)
@@ -11480,7 +11480,7 @@
         hide
       )
     )
-    (property "Value" "GND"
+    (property "Value" "+3V3"
       (at 314.77 102.87 0)
       (effects
         (font
@@ -11529,7 +11529,7 @@
     )
     (uuid "38653ae4-3c47-504a-9765-a06ce65485f4")
   )
-  (label "I2C_SDA"
+  (label "EXP_IO46"
     (at 318.77 105.41 180)
     (fields_autoplaced)
     (effects
@@ -11551,7 +11551,7 @@
     )
     (uuid "b17db986-882e-5e02-8566-9c25b97e181f")
   )
-  (label "I2C_SCL"
+  (label "EXP_IO45"
     (at 318.77 107.95 180)
     (fields_autoplaced)
     (effects
@@ -11573,7 +11573,7 @@
     )
     (uuid "a8ce3759-3d35-5624-97f4-15e426440de4")
   )
-  (label "EXP_IO3"
+  (label "I2C_SCL"
     (at 318.77 110.49 180)
     (fields_autoplaced)
     (effects
@@ -11595,7 +11595,7 @@
     )
     (uuid "8a50aef6-b7fb-5bfa-af48-654120947a0b")
   )
-  (label "EXP_IO39"
+  (label "I2C_SDA"
     (at 318.77 113.03 180)
     (fields_autoplaced)
     (effects
@@ -11617,7 +11617,7 @@
     )
     (uuid "672d8e1c-e40d-5e46-b32d-ba0b8df0f402")
   )
-  (label "EXP_IO45"
+  (label "EXP_IO39"
     (at 318.77 115.57 180)
     (fields_autoplaced)
     (effects
@@ -11639,7 +11639,7 @@
     )
     (uuid "18bc9109-316d-5a91-9fdc-8f0ca0f714b8")
   )
-  (label "EXP_IO46"
+  (label "EXP_IO3"
     (at 318.77 118.11 180)
     (fields_autoplaced)
     (effects
@@ -15728,7 +15728,7 @@
         )
       )
     )
-    (property "Footprint" "Package_TO_SOT_THT:TO-92_Inline"
+    (property "Footprint" "Package_TO_SOT_THT:TO-92_Inline_Wide"
       (at 532.13 41.91 0)
       (effects
         (font
@@ -17095,7 +17095,7 @@
         )
       )
     )
-    (property "Footprint" "Package_TO_SOT_THT:TO-92_Inline"
+    (property "Footprint" "Package_TO_SOT_THT:TO-92_Inline_Wide"
       (at 532.13 140.97 0)
       (effects
         (font
@@ -20244,7 +20244,7 @@
     (at 417.83 257.81 0)
     (unit 1)
     (in_bom yes)
-    (on_board yes)
+    (on_board no)
     (dnp yes)
     (uuid "d30477ff-2b3e-5346-a4e1-97bbca12beb9")
     (property "Reference" "J14"
@@ -20637,7 +20637,7 @@
     (at 464.82 257.81 0)
     (unit 1)
     (in_bom yes)
-    (on_board yes)
+    (on_board no)
     (dnp yes)
     (uuid "a0327ed0-37e9-53ec-a2b0-ecf6c3019355")
     (property "Reference" "U20"
@@ -20763,7 +20763,7 @@
     (at 511.81 257.81 0)
     (unit 2)
     (in_bom yes)
-    (on_board yes)
+    (on_board no)
     (dnp yes)
     (uuid "7d8be1e1-a0a8-5692-99df-bc91e197464f")
     (property "Reference" "U20"
@@ -20933,7 +20933,7 @@
     (at 558.8 257.81 0)
     (unit 3)
     (in_bom yes)
-    (on_board yes)
+    (on_board no)
     (dnp yes)
     (uuid "f7c106ac-1728-5b28-9c87-0d45741f0534")
     (property "Reference" "U20"
@@ -21122,7 +21122,7 @@
     (at 417.83 290.83 90)
     (unit 1)
     (in_bom yes)
-    (on_board yes)
+    (on_board no)
     (dnp yes)
     (uuid "147b2801-b41e-571a-8c77-d0561cfa11dc")
     (property "Reference" "R50"
@@ -21223,7 +21223,7 @@
     (at 464.82 290.83 90)
     (unit 1)
     (in_bom yes)
-    (on_board yes)
+    (on_board no)
     (dnp yes)
     (uuid "84a1ef67-7b2a-5dbf-bdc6-d2bbc0bcd865")
     (property "Reference" "R51"
@@ -21368,7 +21368,7 @@
     (at 511.81 290.83 90)
     (unit 1)
     (in_bom yes)
-    (on_board yes)
+    (on_board no)
     (dnp yes)
     (uuid "baacc860-2a01-5af0-85fd-9038bdfd2386")
     (property "Reference" "R52"
@@ -21469,7 +21469,7 @@
     (at 558.8 290.83 90)
     (unit 1)
     (in_bom yes)
-    (on_board yes)
+    (on_board no)
     (dnp yes)
     (uuid "3a88f25b-36e1-544d-bb60-4f5a69371e82")
     (property "Reference" "C30"
@@ -21658,7 +21658,7 @@
     (at 417.83 323.85 0)
     (unit 1)
     (in_bom yes)
-    (on_board yes)
+    (on_board no)
     (dnp yes)
     (uuid "05ad5218-a540-5bf5-b18f-a43aefb20350")
     (property "Reference" "J9"
@@ -21803,7 +21803,7 @@
     (at 464.82 323.85 0)
     (unit 1)
     (in_bom yes)
-    (on_board yes)
+    (on_board no)
     (dnp yes)
     (uuid "c0c099e4-a77e-5b8a-b6ad-a171cb418cf1")
     (property "Reference" "U21"
@@ -22142,7 +22142,7 @@
     (at 511.81 323.85 90)
     (unit 1)
     (in_bom yes)
-    (on_board yes)
+    (on_board no)
     (dnp yes)
     (uuid "d45b0b27-01dc-5c62-b276-fd07dfc3b95d")
     (property "Reference" "C31"
@@ -22331,7 +22331,7 @@
     (at 558.8 323.85 90)
     (unit 1)
     (in_bom yes)
-    (on_board yes)
+    (on_board no)
     (dnp yes)
     (uuid "d138808b-e5c1-569c-9509-7ef1907a285c")
     (property "Reference" "R53"
@@ -22476,7 +22476,7 @@
     (at 417.83 356.87 90)
     (unit 1)
     (in_bom yes)
-    (on_board yes)
+    (on_board no)
     (dnp yes)
     (uuid "7781d3bd-dd7b-54c5-8240-98ed1b9a73d5")
     (property "Reference" "R54"
@@ -22577,7 +22577,7 @@
     (at 464.82 356.87 0)
     (unit 1)
     (in_bom yes)
-    (on_board yes)
+    (on_board no)
     (dnp yes)
     (uuid "f10c3870-1390-5c03-bce0-2c6781fc6cd3")
     (property "Reference" "JP10"
@@ -22678,7 +22678,7 @@
     (at 511.81 356.87 0)
     (unit 1)
     (in_bom yes)
-    (on_board yes)
+    (on_board no)
     (dnp yes)
     (uuid "4fa991b1-65ed-5c66-b78a-94f84374a818")
     (property "Reference" "J15"

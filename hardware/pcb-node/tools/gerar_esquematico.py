@@ -26,6 +26,9 @@ SYMDIR = os.environ.get("KICAD_SYMBOL_DIR",
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "no-idc.kicad_sch")
 PROJECT = "no-idc"
 ROOT_UUID = "6f1c2a7e-3b7d-4c55-9a51-2f3d0c1b9e10"
+# Fase 2 (saida 0-10 V e RS-485) fora da PCB caseira face simples da rev A: os simbolos
+# continuam no esquematico, mas sem footprint na placa. True volta a colocar na placa.
+FASE2_NA_PLACA = False
 _ns = _uuid.UUID("0b8f3c52-6d0e-4a52-8d3a-9a3b1f4c7e21")
 
 
@@ -54,7 +57,7 @@ FP = {
     "DO15": "Diode_THT:D_DO-15_P10.16mm_Horizontal",
     "DO201": "Diode_THT:D_DO-201AD_P15.24mm_Horizontal",
     "LED": "LED_THT:LED_D3.0mm",
-    "TO92": "Package_TO_SOT_THT:TO-92_Inline",
+    "TO92": "Package_TO_SOT_THT:TO-92_Inline_Wide",  # passo 2,54 mm: mais facil na PCB caseira
     "DIP4": "Package_DIP:DIP-4_W7.62mm",
     "DIP8": "Package_DIP:DIP-8_W7.62mm",
     "RELAY": "Relay_THT:Relay_SPDT_SANYOU_SRD_Series_Form_C",
@@ -133,8 +136,9 @@ part(B, "C7", "Device:C_Polarized", "10uF 16V", "CP5", {"1": "+5V_HELTEC", "2": 
 part(B, "R4", "Device:R", "4k7", "R", {"1": "+3V3", "2": "I2C_SDA"})
 part(B, "R5", "Device:R", "4k7", "R", {"1": "+3V3", "2": "I2C_SCL"})
 part(B, "J12", "Connector_Generic:Conn_01x08", "EXPANSAO", "HDR8",
-     {"1": "+3V3", "2": "GND", "3": "I2C_SDA", "4": "I2C_SCL", "5": "EXP_IO3",
-      "6": "EXP_IO39", "7": "EXP_IO45", "8": "EXP_IO46"})
+     # Mesma ordem dos pinos na barra J3 do Heltec, para a trilha nao cruzar na PCB face simples
+     {"1": "GND", "2": "+3V3", "3": "EXP_IO46", "4": "EXP_IO45", "5": "I2C_SCL",
+      "6": "I2C_SDA", "7": "EXP_IO39", "8": "EXP_IO3"})
 
 # ---- 3. Entradas digitais 24 V isoladas (4x) ---------------------------
 B = "3 - Entradas digitais 24 V"
@@ -400,7 +404,7 @@ def main():
             fields[0][3] = [S("at"), sx, snap(sy - n * 1.27 - 3.81), 0]
             fields[1][3] = [S("at"), sx, snap(sy + n * 1.27 + 3.81), 0]
         sym = [S("symbol"), [S("lib_id"), lib_id], [S("at"), sx, sy, rot], [S("unit"), p["unit"]],
-               [S("in_bom"), S("no") if is_power_flag else S("yes")], [S("on_board"), S("yes")],
+               [S("in_bom"), S("no") if is_power_flag else S("yes")], [S("on_board"), S("no") if p["dnp"] and not FASE2_NA_PLACA else S("yes")],
                [S("dnp"), S("yes") if p["dnp"] else S("no")],
                [S("uuid"), uid("s", key_ref)]] + fields
         for num, _n, _x, _y, _a in pins:

@@ -86,7 +86,8 @@ flowchart LR
 - **Antes do layout:** medir com paquímetro a distância entre as duas fileiras de pinos e a
   posição da antena. O manual da Heltec não traz essa medida. Deixar a antena para fora da
   borda da placa e sem cobre embaixo dela.
-- Barra de expansão de 8 pinos com 3V3, GND, I2C e 4 GPIOs livres, para o que surgir até a entrega.
+- Barra de expansão J12 de 8 pinos, na mesma ordem da barra J3 do Heltec para a trilha não cruzar na
+  placa face simples: GND, 3V3, IO46, IO45, SCL, SDA, IO39, IO3.
 
 ### 3. Entradas digitais 24 V isoladas (x4)
 - Zener 8,2 V + resistor 2k2 + LED amarelo + LED do PC817, para cada canal.
@@ -122,7 +123,12 @@ flowchart LR
 - A meta de erro ≤ 1 % (V04) se cumpre com calibração de 2 pontos no firmware (0 V e 10 V),
   que corrige a tolerância dos resistores.
 
-### 6. Fase 2 (footprints na placa, componentes não montados)
+### 6. Fase 2 (fora da placa na rev A)
+
+Na rev A caseira (face simples) estes blocos ficaram **fora da PCB**: os símbolos continuam no
+esquemático, mas com "não colocar na placa". Para voltar com eles, mude `FASE2_NA_PLACA = True` em
+`tools/gerar_esquematico.py`.
+
 - **Saída 0–10 V:** módulo MCP4725 + LM358 alimentado em 24 V com ganho 3 (3,3 V → 9,9 V).
 - **RS-485:** MAX3485 (3,3 V), terminação de 120 Ω por jumper, para Modbus RTU.
 - Custam pouco espaço e evitam refazer a placa se der tempo.
@@ -171,19 +177,57 @@ confira na compra.
 | Módulo ADS1115 | 1 | Eletrogate, Baú da Eletrônica, Mercado Livre | 30 |
 | PC817 | 4 | Qualquer loja | 3 |
 | Bornes KF301 5,08 mm (2 e 3 vias) | 8 | Qualquer loja ("borne KRE") | 12 |
-| Barra de pinos fêmea 1x40 | 1 | Qualquer loja | 4 |
+| Barra de pinos fêmea 1x40 (46 pinos por placa) | 2 | Qualquer loja | 8 |
+| Barra de pinos macho 1x40 + 2 jumpers (shunts) | 1 | Qualquer loja | 4 |
 | Diodos (1N5822, 1N5819, 1N4738A, 1N4148, P6KE33CA) | 17 | Qualquer loja | 10 |
 | BC337, LEDs, PTC, resistores, capacitores | ~45 | Qualquer loja | 20 |
 | **Componentes por placa** | | | **~100–130** |
-| PCB JLCPCB, 5 unidades até 100×100 mm, frete e impostos | — | jlcpcb.com | ~150–200 (total) |
+| PCB caseira: placa cobreada face simples 10×15 cm, percloreto | — | Qualquer loja | ~30 |
 
 Lista completa por referência em [`bom.csv`](bom.csv).
 
+## Layout da PCB (rev A, caseira, face simples)
+
+`no-idc.kicad_pcb` tem a placa de **125 × 95 mm** (cabe numa placa cobreada de 10 × 15 cm) com todos os
+componentes posicionados e o ratsnest, **ainda sem trilhas**. Os componentes ficam na face de cima e as
+trilhas na face de baixo (B.Cu). Gerado por `tools/gerar_pcb.py` a partir de `tools/posicionamento.py`;
+depois que o roteamento começar, o `.kicad_pcb` é a fonte.
+
+| Região | O que tem |
+| --- | --- |
+| Alto, à esquerda | Heltec com o USB na borda esquerda (para gravar com a placa montada) e o IPEX da antena voltado para o centro. Embaixo do Heltec só componentes baixos (R4, R5, C6) |
+| Embaixo do Heltec | Barra de expansão J12 e soquete do ADS1115 (J13). R2/R3/C5 ficam embaixo do módulo |
+| Canto inferior esquerdo | Alimentação: borne 24 V (J1), 24 V AUX (J2), PTC, 1N5822, TVS, regulador, LED verde |
+| Baixo, no centro | Divisores das AIs e o borne J8 na borda de baixo |
+| Alto, à direita | 4 entradas digitais em linhas (lógica à esquerda do PC817, campo à direita) e os bornes J5/J4 na borda direita |
+| Baixo, à direita | 2 relés com BC337, LEDs e jumpers de modo; bornes J6/J7 na borda direita |
+
+Regras (no `no-idc.kicad_pro`, valem no DRC):
+
+| Classe | Redes | Trilha | Isolação |
+| --- | --- | --- | --- |
+| Default | sinais | 0,8 mm | 0,5 mm |
+| Potencia | +24V, VIN, +5V, +5V_HELTEC, contatos dos relés | 1,3 mm | 0,4 mm |
+| Terra | GND | 1,0 mm | 0,4 mm |
+
+Mudanças no esquemático para a placa caseira: BC337 com footprint `TO-92_Inline_Wide` (passo de 2,54 mm),
+J12 na ordem da barra J3 e fase 2 fora da placa.
+
+### Como rotear
+1. Abra o projeto no KiCad 8 e confira `Inspecionar > DRC`: só pode faltar ligação (e avisos de serigrafia).
+2. Rotear em **B.Cu**. Onde não houver caminho, passe a trilha por baixo de um resistor ou diodo (entre
+   os pads) ou use um jumper de fio: desenhe a trilha em **F.Cu**, reta, e ela vira um fio soldado por cima.
+3. Opção automática: instale o **Freerouting** pelo Gerenciador de Plugins e Conteúdo, rode, e depois mova
+   para B.Cu o que der e deixe o resto como jumpers.
+4. Mantenha o lado de campo das DIs (pinos 1/2 dos PC817, LEDs, zeners, J4/J5) longe de GND e 3V3:
+   nenhuma trilha da lógica passa entre os pinos 1/2 e 3/4 de um PC817.
+5. Plano de GND opcional (zona em B.Cu): economiza percloreto.
+6. Para a transferência térmica, plote B.Cu em PDF, **sem espelhar**, escala 1:1, e confira a medida
+   com o Heltec em cima do papel antes de transferir.
+
 ## Próximos passos
-1. Victor revisa o esquemático no KiCad 8 e roda o ERC.
-2. Medir o Heltec (distância entre as fileiras e a antena) e escolher o tamanho da placa (até 100×100 mm, que é a faixa mais barata da JLCPCB).
-3. Layout em 2 camadas: plano de GND, trilhas de 24 V e dos contatos de relé com 1 mm ou
-   mais, e pelo menos 3 mm de isolação entre o lado de campo e o lado lógico dos PC817.
-4. Gerar Gerbers e pedir até **05/11/2026**. O frete da China leva 1 a 3 semanas.
-5. Firmware: ler as DIs com `DI_ACTIVE_LEVEL` no `main.cpp` (depois do merge do PR do RadioHead,
-   para não conflitar) e implementar a calibração das AIs.
+1. ~~Revisar o esquemático e rodar o ERC~~ (0 erros, 26/11/2026).
+2. ~~Medir o Heltec~~: fileiras a 22,86 mm (9 × 2,54), placa de 50 × 25,5 mm, pinos 1 do lado do USB.
+3. Rotear a placa (face simples + jumpers), DRC sem erros.
+4. Fazer a PCB caseira e conferir continuidade e curtos (24 V, 5 V, GND) antes de soldar.
+5. Montar e testar por blocos: alimentação, DIs, relés, AIs (calibração de 2 pontos), teste completo.
