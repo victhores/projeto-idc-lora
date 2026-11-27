@@ -12506,8 +12506,8 @@
     (at 320.04 186.69 90)
     (unit 1)
     (in_bom yes)
-    (on_board yes)
-    (dnp no)
+    (on_board no)
+    (dnp yes)
     (uuid "665063ea-0f57-5662-bf57-14d445c63ea4")
     (property "Reference" "R21"
       (at 320.04 179.07 0)
@@ -13395,8 +13395,8 @@
     (at 320.04 219.71 90)
     (unit 1)
     (in_bom yes)
-    (on_board yes)
-    (dnp no)
+    (on_board no)
+    (dnp yes)
     (uuid "ab7feaf5-39b9-503b-888a-09ef307e2a2b")
     (property "Reference" "R22"
       (at 320.04 212.09 0)
@@ -14284,8 +14284,8 @@
     (at 320.04 252.73 90)
     (unit 1)
     (in_bom yes)
-    (on_board yes)
-    (dnp no)
+    (on_board no)
+    (dnp yes)
     (uuid "f0ae7327-6a75-5b27-9602-aa9926d1146d")
     (property "Reference" "R23"
       (at 320.04 245.11 0)
@@ -15173,8 +15173,8 @@
     (at 320.04 285.75 90)
     (unit 1)
     (in_bom yes)
-    (on_board yes)
-    (dnp no)
+    (on_board no)
+    (dnp yes)
     (uuid "44e7d949-14dd-515b-bf8d-b5ed3e1bb338")
     (property "Reference" "R24"
       (at 320.04 278.13 0)

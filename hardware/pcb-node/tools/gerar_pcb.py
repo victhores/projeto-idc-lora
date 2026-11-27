@@ -17,8 +17,8 @@ from pcbnew import VECTOR2I, FromMM as MM
 W, H = 125, 95                # placa em mm (cabe numa placa cobreada de 10 x 15 cm)
 OX,OY = 50,40
 FPDIR=os.environ.get('KICAD7_FOOTPRINT_DIR', os.environ.get('KICAD8_FOOTPRINT_DIR', '/usr/share/kicad/footprints'))
-# Fase 2: fora da placa na rev A (on_board no no esquematico)
-DNP={'C30','C31','J9','J14','J15','JP10','R50','R51','R52','R53','R54','U20','U21'}
+# Fora da placa na rev A (on_board no no esquematico): fase 2 e pull-ups R21-R24
+DNP={'R21','R22','R23','R24','C30','C31','J9','J14','J15','JP10','R50','R51','R52','R53','R54','U20','U21'}
 
 tree=parse(open(os.path.join(HERE,'..','no-idc.net'),encoding='utf-8').read())
 def kids(n,tag): return [c for c in n if isinstance(c,list) and c and str(c[0])==tag]

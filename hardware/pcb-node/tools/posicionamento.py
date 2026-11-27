@@ -19,18 +19,22 @@ p('U1', 16, 74)
 p('C2', 28, 64); p('C3', 28, 69); p('C4', 28, 74)
 p('R1', 12, 85); p('D4', 22, 85)
 # ---- ADS1115 + entradas analogicas ----
-p('J13', 36, 45, 90)
-p('R2', 38, 52); p('R3', 38, 56); p('C5', 48, 56)   # embaixo do modulo ADS (baixos)
-p('J8', 40, 89, 0)
-for i, (ref) in enumerate(['R41', 'R43', 'C21', 'D51', 'D53']):
-    p(ref, 36 + 3.5 * i, 80, 90)
-for i, (ref) in enumerate(['R42', 'R44', 'C22', 'D52', 'D54']):
-    p(ref, 53.5 + 3.5 * i, 80, 90)
+p('J13', 36, 45, 90)                 # A0 = 51,24  A1 = 53,78  A2 = 56,32
+p('J8', 50, 89, 0)                   # AI1 x=50, AI2 x=55,08, 0V x=60,16
+p('R41', 50, 80, 90); p('R42', 55.08, 80, 90)          # 22k em pe, entrada embaixo
+for i, ref in enumerate(['R43', 'C21', 'D53']):        # canal 1 a esquerda
+    p(ref, 46.5 - 3.5 * i, 72.38, 270)
+p('D51', 36, 66)                                        # grampo 3V3 do canal 1
+p('D52', 46, 61)                                        # grampo 3V3 do canal 2 (passa por cima da AI1)
+for i, ref in enumerate(['R44', 'C22', 'D54']):        # canal 2 a direita
+    p(ref, 58.5 + 3.4 * i, 72.38, 270)
+p('R2', 58.5, 50); p('R3', 58.5, 54); p('C5', 58.5, 58)  # monitor 24 V, embaixo do modulo
 # ---- Entradas digitais (canto superior direito) ----
-rows = {1: 35, 2: 27, 3: 17, 4: 9}
+# Pull-ups R21-R24 fora da placa (pull-up interno). GND da logica chega por uma trilha vertical
+# em x=82,5, entre os pinos 3/4 dos PC817 e a barreira de isolacao.
+rows = {1: 34, 2: 25, 3: 15, 4: 6}
 for i, y0 in rows.items():
-    p(f'R{20+i}', 66, y0)                 # pull-up 10k
-    p(f'C{10+i}', 70, y0 - 3.4)           # 10 nF
+    p(f'C{10+i}', 77.5, y0 + 3.2)         # 10 nF: pad 1 (DI) em 77,5, pad 2 (GND) em 82,5
     p(f'U{10+i}', 88, y0, 180)            # PC817: 3/4 em x=80.38 (logica), 1/2 em x=88 (campo)
     p(f'D{20+i}', 91, y0)                 # LED amarelo
     p(f'R{10+i}', 104.5, y0, 180)         # 2k2

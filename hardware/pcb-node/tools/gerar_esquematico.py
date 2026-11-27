@@ -155,7 +155,10 @@ for i in range(1, 5):
     part(B, f"U{10 + i}", "Isolator:PC817", "PC817", "DIP4",
          {"1": f"{n}_LED", "2": "COM_DI", "3": "GND", "4": f"{n}_LOG"}, cell=(next(c), i - 1))
     part(B, f"D{30 + i}", "Diode:1N4148", "1N4148", "DO35", {"A": "COM_DI", "K": f"{n}_R"}, cell=(next(c), i - 1))
-    part(B, f"R{20 + i}", "Device:R", "10k", "R", {"1": "+3V3", "2": f"{n}_LOG"}, cell=(next(c), i - 1))
+    # Pull-up opcional: o firmware ja usa o pull-up interno do ESP32 (INPUT_PULLUP). Fora da placa
+    # na rev A para a trilha de 3V3 nao cruzar as linhas das DIs na face simples.
+    part(B, f"R{20 + i}", "Device:R", "10k", "R", {"1": "+3V3", "2": f"{n}_LOG"}, cell=(next(c), i - 1),
+         dnp="pull-up interno")
     part(B, f"C{10 + i}", "Device:C", "10nF", "C", {"1": f"{n}_LOG", "2": "GND"}, cell=(next(c), i - 1))
 
 # ---- 4. Saidas digitais a rele (2x) ------------------------------------
@@ -404,7 +407,7 @@ def main():
             fields[0][3] = [S("at"), sx, snap(sy - n * 1.27 - 3.81), 0]
             fields[1][3] = [S("at"), sx, snap(sy + n * 1.27 + 3.81), 0]
         sym = [S("symbol"), [S("lib_id"), lib_id], [S("at"), sx, sy, rot], [S("unit"), p["unit"]],
-               [S("in_bom"), S("no") if is_power_flag else S("yes")], [S("on_board"), S("no") if p["dnp"] and not FASE2_NA_PLACA else S("yes")],
+               [S("in_bom"), S("no") if is_power_flag else S("yes")], [S("on_board"), S("no") if (p["dnp"] and (p["dnp"] is not True or not FASE2_NA_PLACA)) else S("yes")],
                [S("dnp"), S("yes") if p["dnp"] else S("no")],
                [S("uuid"), uid("s", key_ref)]] + fields
         for num, _n, _x, _y, _a in pins:
@@ -483,13 +486,13 @@ def write_bom(path):
     def refkey(r):
         head = r.rstrip("0123456789")
         return head, int(r[len(head):] or 0)
-    rows = sorted(groups.items(), key=lambda kv: (kv[0][2], refkey(kv[1][0])))
+    rows = sorted(groups.items(), key=lambda kv: (bool(kv[0][2]), refkey(kv[1][0])))
     with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["Qtd", "Referencias", "Valor", "Footprint", "Montar"])
         for (value, fp, dnp), refs in rows:
             refs = sorted(refs, key=refkey)
-            w.writerow([len(refs), " ".join(refs), value, fp.split(":")[-1], "NAO (fase 2)" if dnp else "sim"])
+            w.writerow([len(refs), " ".join(refs), value, fp.split(":")[-1], ("NAO (fase 2)" if dnp is True else f"NAO ({dnp})") if dnp else "sim"])
     print("escrito", os.path.normpath(path))
 
 

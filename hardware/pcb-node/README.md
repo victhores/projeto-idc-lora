@@ -97,7 +97,8 @@ flowchart LR
 - **1N4148 em antiparalelo:** se alguém ligar a entrada invertida, a corrente passa por ele e o
   LED do opto não queima.
 - **LED amarelo em série:** mostra o estado da entrada sem precisar de PC (ajuda na banca, V02).
-- **Lado do ESP32:** pull-up de 10k para 3V3 e 10 nF de filtro. Lógica invertida: entrada em
+- **Lado do ESP32:** pull-up interno do ESP32 (`INPUT_PULLUP`, já usado no firmware) e 10 nF de filtro. Os
+  pull-ups externos R21–R24 continuam no esquemático, mas fora da placa na rev A. Lógica invertida: entrada em
   24 V → GPIO em 0. O firmware lê "ativo" como nível baixo (`lerEntradasDigitais()` no `src/node/main.cpp`).
 - **Isolação:** o lado de campo (DIx, COM) não tem ligação elétrica com o GND da placa. O teste
   V02 de continuidade passa.
@@ -188,46 +189,63 @@ Lista completa por referência em [`bom.csv`](bom.csv).
 
 ## Layout da PCB (rev A, caseira, face simples)
 
-`no-idc.kicad_pcb` tem a placa de **125 × 95 mm** (cabe numa placa cobreada de 10 × 15 cm) com todos os
-componentes posicionados e o ratsnest, **ainda sem trilhas**. Os componentes ficam na face de cima e as
-trilhas na face de baixo (B.Cu). Gerado por `tools/gerar_pcb.py` a partir de `tools/posicionamento.py`;
-depois que o roteamento começar, o `.kicad_pcb` é a fonte.
+`no-idc.kicad_pcb` é a placa de **125 × 95 mm** (cabe numa placa cobreada de 10 × 15 cm), **roteada**:
+componentes na face de cima, trilhas na face de baixo (B.Cu) e **9 jumpers de fio** por cima (as trilhas
+em F.Cu). O DRC fica limpo com isolação de 0,4 mm: nenhuma violação e nenhuma ligação faltando, só avisos
+de serigrafia (que não existe na placa caseira).
 
 | Região | O que tem |
 | --- | --- |
 | Alto, à esquerda | Heltec com o USB na borda esquerda (para gravar com a placa montada) e o IPEX da antena voltado para o centro. Embaixo do Heltec só componentes baixos (R4, R5, C6) |
-| Embaixo do Heltec | Barra de expansão J12 e soquete do ADS1115 (J13). R2/R3/C5 ficam embaixo do módulo |
+| Embaixo do Heltec | Barra de expansão J12 e soquete do ADS1115 (J13). Divisores e grampos das AIs e o monitor do 24 V ficam embaixo do módulo |
 | Canto inferior esquerdo | Alimentação: borne 24 V (J1), 24 V AUX (J2), PTC, 1N5822, TVS, regulador, LED verde |
-| Baixo, no centro | Divisores das AIs e o borne J8 na borda de baixo |
-| Alto, à direita | 4 entradas digitais em linhas (lógica à esquerda do PC817, campo à direita) e os bornes J5/J4 na borda direita |
+| Baixo, no centro | Borne das AIs (J8) |
+| Alto, à direita | 4 entradas digitais em linhas (lógica à esquerda do PC817, campo à direita) e os bornes J5/J4 na borda direita. O GND da lógica chega por uma trilha vertical entre os pinos 3/4 dos PC817 e a barreira |
 | Baixo, à direita | 2 relés com BC337, LEDs e jumpers de modo; bornes J6/J7 na borda direita |
 
-Regras (no `no-idc.kicad_pro`, valem no DRC):
+Trilhas: 0,8 mm nos sinais e GND, 1,0 mm em 24 V, VIN, 5 V e nos contatos dos relés (a corrente máxima é
+~0,75 A pelo PTC). A região de campo das DIs (x ≥ 84 mm, y ≤ 42 mm) só tem redes de campo.
 
-| Classe | Redes | Trilha | Isolação |
-| --- | --- | --- | --- |
-| Default | sinais | 0,8 mm | 0,5 mm |
-| Potencia | +24V, VIN, +5V, +5V_HELTEC, contatos dos relés | 1,3 mm | 0,4 mm |
-| Terra | GND | 1,0 mm | 0,4 mm |
+Mudanças no esquemático para a placa caseira: BC337 com footprint `TO-92_Inline_Wide` (passo 2,54 mm),
+J12 na ordem da barra J3, fase 2 fora da placa e pull-ups R21–R24 fora da placa (o firmware usa o
+pull-up interno).
 
-Mudanças no esquemático para a placa caseira: BC337 com footprint `TO-92_Inline_Wide` (passo de 2,54 mm),
-J12 na ordem da barra J3 e fase 2 fora da placa.
+### Jumpers (fios por cima da placa)
 
-### Como rotear
-1. Abra o projeto no KiCad 8 e confira `Inspecionar > DRC`: só pode faltar ligação (e avisos de serigrafia).
-2. Rotear em **B.Cu**. Onde não houver caminho, passe a trilha por baixo de um resistor ou diodo (entre
-   os pads) ou use um jumper de fio: desenhe a trilha em **F.Cu**, reta, e ela vira um fio soldado por cima.
-3. Opção automática: instale o **Freerouting** pelo Gerenciador de Plugins e Conteúdo, rode, e depois mova
-   para B.Cu o que der e deixe o resto como jumpers.
-4. Mantenha o lado de campo das DIs (pinos 1/2 dos PC817, LEDs, zeners, J4/J5) longe de GND e 3V3:
-   nenhuma trilha da lógica passa entre os pinos 1/2 e 3/4 de um PC817.
-5. Plano de GND opcional (zona em B.Cu): economiza percloreto.
-6. Para a transferência térmica, plote B.Cu em PDF, **sem espelhar**, escala 1:1, e confira a medida
-   com o Heltec em cima do papel antes de transferir.
+| # | Rede | De (x, y mm) | Até (x, y mm) | Comprimento |
+| --- | --- | --- | --- | --- |
+| 1 | +24V | 47,4; 52,4 | 55,7; 52,4 | 8 mm |
+| 2 | +24V | 90,2; 65,7 | 94,7; 65,7 | 5 mm |
+| 3 | +24V | 21,2; 58,4 | 23,9; 61,2 | 4 mm |
+| 4 | +5V | 30,7; 71,9 | 34,7; 71,9 | 4 mm |
+| 5 | +5V | 73,7; 60,2 | 74,2; 64,2 | 4 mm |
+| 6 | +3V3 | 16,4; 43,9 | 30,4; 55,7 | 20 mm |
+| 7 | I2C_SDA | 26,2; 37,4 | 34,2; 40,9 | 9 mm |
+| 8 | EXP_IO3 | 30,4; 38,9 | 37,9; 35,9 | 9 mm |
+| 9 | DO2_CTL | 61,7; 53,2 | 72,9; 72,9 | 24 mm |
+
+Coordenadas a partir do canto superior esquerdo da placa. Os furos dos jumpers são as vias de 0,8 mm.
+Use fio rígido encapado (cabinho de rede serve); os de 24 V e 5 V podem ser fio nu se não encostarem em nada.
+
+### Arquivos para fabricar (`../fabricacao/rev-a/`)
+
+| Arquivo | Uso |
+| --- | --- |
+| `no-idc-B_Cu-transferencia.pdf` | Trilhas da face de baixo em preto, 1:1 em A4, **sem espelhar**, com marca no centro dos furos. Imprima a laser em papel glossy para a transferência térmica |
+| `no-idc-montagem-e-jumpers.pdf` | Vista de cima: posição dos componentes e dos 9 jumpers (vermelho) |
+| `no-idc.drl` | Furação (Excellon), se for usar CNC |
+
+Antes de transferir, imprima em papel comum, confira as medidas com régua (125 × 95 mm) e encaixe o
+Heltec e um borne em cima do papel.
+
+### Ferramentas
+- `tools/gerar_pcb.py` + `tools/posicionamento.py`: geram a placa só com os componentes posicionados.
+- `tools/rotear.py`: roteador automático (face simples + jumpers). Rodar de novo apaga ajustes manuais.
+- Depois de mexer à mão no KiCad, o `.kicad_pcb` passa a ser a fonte.
 
 ## Próximos passos
 1. ~~Revisar o esquemático e rodar o ERC~~ (0 erros, 26/11/2026).
 2. ~~Medir o Heltec~~: fileiras a 22,86 mm (9 × 2,54), placa de 50 × 25,5 mm, pinos 1 do lado do USB.
-3. Rotear a placa (face simples + jumpers), DRC sem erros.
+3. ~~Rotear a placa~~ (face simples + 9 jumpers, DRC sem erros). Victor confere no KiCad 8.
 4. Fazer a PCB caseira e conferir continuidade e curtos (24 V, 5 V, GND) antes de soldar.
 5. Montar e testar por blocos: alimentação, DIs, relés, AIs (calibração de 2 pontos), teste completo.
