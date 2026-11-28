@@ -232,6 +232,7 @@ Use fio rígido encapado (cabinho de rede serve); os de 24 V e 5 V podem ser fio
 | Arquivo | Uso |
 | --- | --- |
 | `no-idc-B_Cu-transferencia.pdf` | Trilhas da face de baixo em preto, 1:1 em A4, **sem espelhar**, com marca no centro dos furos. Imprima a laser em papel glossy para a transferência térmica |
+| `no-idc-F_Silk-transferencia.pdf` | Serigrafia da face dos componentes (contornos, referências, pads com furo e os 9 jumpers), **espelhada**, 1:1 em A4. Transfira na face sem cobre depois de furar, alinhando pelos furos |
 | `no-idc-montagem-e-jumpers.pdf` | Vista de cima: posição dos componentes e dos 9 jumpers (vermelho) |
 | `no-idc.drl` | Furação (Excellon), se for usar CNC |
 
