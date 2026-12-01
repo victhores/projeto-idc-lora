@@ -30,7 +30,8 @@
 #define ACK_ESPERA_MS       1000UL
 #define ACK_ESPERA_MAX_MS   HEARTBEAT_MS
 
-enum TipoMsg : uint8_t { MSG_STATUS = 1, MSG_COMANDO = 2, MSG_ACK = 3 };
+enum TipoMsg : uint8_t { MSG_STATUS = 1, MSG_COMANDO = 2, MSG_ACK = 3,
+                         MSG_OTA = 4, MSG_INFO = 5, MSG_ACK_INFO = 6 };
 enum Motivo  : uint8_t { MOT_PERIODICO = 0, MOT_MUDANCA_DI = 1,
                          MOT_MUDANCA_AI = 2, MOT_RESPOSTA_CMD = 3, MOT_BOOT = 4 };
 
@@ -66,6 +67,53 @@ struct __attribute__((packed)) PacoteAck {
   uint16_t crc;
 };
 static_assert(sizeof(PacoteAck) == 9, "PacoteAck mudou");
+
+// ---------- OTA (atualização remota do firmware do nó) ----------
+// O arquivo .bin NÃO passa pelo LoRa (seriam ~15 min a SF7). O LoRa só leva a ordem:
+//   1. gateway -> nó  MSG_OTA  : tamanho e SHA-256 da imagem aprovada no Pi
+//   2. nó -> gateway  MSG_INFO : OTA_ACEITA (vai baixar) ou OTA_ERRO (com o código)
+//   3. o nó liga o Wi-Fi, baixa http://<PI_IP>:<OTA_PORTA>/fw/<sha256>.bin, confere o
+//      tamanho e o SHA-256 enquanto grava na partição livre e reinicia nela
+//   4. no boot da imagem nova: MSG_INFO OTA_NOVA, repetido até o ACK do gateway. O ACK
+//      confirma a imagem; sem ele (ou se ela travar 3 vezes no boot) o nó volta à anterior.
+// Todo MSG_INFO é confirmado pelo gateway com MSG_ACK_INFO (formato do PacoteAck, cab.seq =
+// seq do INFO). Tipo próprio porque o INFO tem contador próprio e os seq podem coincidir.
+#define OTA_PORTA_PADRAO        8070
+#define OTA_CONFIRMAR_MS        (5UL * 60 * 1000)  // imagem nova sem ACK por 5 min -> volta
+#define OTA_MAX_BOOTS_PENDENTE  3                  // trava no boot 3 vezes -> volta
+
+enum EventoInfo : uint8_t {
+  INFO_BOOT       = 0,   // ligou normalmente (sem OTA pendente)
+  INFO_OTA_ACEITA = 1,   // recebeu MSG_OTA e vai baixar
+  INFO_OTA_ERRO   = 2,   // OTA falhou; 'erro' diz o porquê e o nó segue na versão atual
+  INFO_OTA_NOVA   = 3,   // primeiro boot da imagem nova, aguardando confirmação
+  INFO_OTA_VOLTOU = 4,   // a imagem nova não se confirmou: voltou para a anterior
+};
+enum ErroOta : uint8_t {
+  OTA_OK = 0, OTA_ERRO_WIFI = 1, OTA_ERRO_HTTP = 2, OTA_ERRO_TAMANHO = 3,
+  OTA_ERRO_ESPACO = 4, OTA_ERRO_GRAVACAO = 5, OTA_ERRO_SHA = 6, OTA_ERRO_OCUPADO = 7,
+  OTA_ERRO_TEMPO = 8,
+};
+
+// Gateway -> nó: "atualize para esta imagem".
+struct __attribute__((packed)) PacoteOta {
+  Cabecalho cab;          // nodeId = destino
+  uint32_t tamanho;       // bytes do .bin
+  uint8_t  sha256[32];    // SHA-256 do .bin (também é o nome do arquivo no servidor)
+  uint16_t crc;
+};
+static_assert(sizeof(PacoteOta) == 45, "PacoteOta mudou");
+
+// Nó -> gateway: versão do firmware e andamento da OTA.
+struct __attribute__((packed)) PacoteInfo {
+  Cabecalho cab;          // nodeId = origem; seq = mesmo contador do STATUS
+  uint8_t  evento;        // EventoInfo
+  uint8_t  erro;          // ErroOta (só em INFO_OTA_ERRO)
+  uint8_t  fw[3];         // versão do firmware rodando: major, minor, patch
+  uint8_t  sha[4];        // 4 primeiros bytes do SHA-256 da OTA a que se refere (0 se nenhuma)
+  uint16_t crc;
+};
+static_assert(sizeof(PacoteInfo) == 18, "PacoteInfo mudou");
 
 // Motivos de STATUS que o nó repete até receber o ACK.
 inline bool motivoPedeAck(uint8_t motivo) { return motivo == MOT_MUDANCA_DI; }

@@ -4,7 +4,7 @@ Um só projeto PlatformIO com dois ambientes, ambos para o Heltec WiFi LoRa 32 V
 
 | Ambiente | Código | O que faz |
 | --- | --- | --- |
-| `node` | `src/node/` | Lê 4 DI (debounce) e 2 AI (ADS1115), aciona 2 DO, manda STATUS por LoRa |
+| `node` | `src/node/` | Lê 4 DI (debounce) e 2 AI (ADS1115), aciona 2 DO, manda STATUS por LoRa. Atualiza por OTA (Wi-Fi de `include/wifi_segredos.h`) |
 | `gateway` | `src/gateway/` | Modem LoRa do Raspberry Pi: repassa quadros (USB + UART 47/48) e transmite o que o Pi mandar. Ver `docs/enlace-modem-pi.md` |
 | `gateway_wifi` | `src/gateway/` | O mesmo modem com canal Wi-Fi (UDP). Precisa de `include/wifi_segredos.h` |
 | `gateway_legado` | `src/gateway_legado/` | Gateway antigo (tabela de nós + JSON na serial), só para comparação |
@@ -16,6 +16,7 @@ Bibliotecas próprias em `lib/`:
 | `protocolo` | Formato dos pacotes (`protocolo.h`), pinos do nó (`pinos.h`) e camada de rádio sobre a API `Radio` da Heltec (`radio.h/.cpp`) |
 | `ads1115` | Driver não bloqueante do ADS1115 |
 | `tela` | OLED da placa para depuração |
+| `ota` | OTA do nó: download por Wi-Fi com SHA-256, confirmação e volta à imagem anterior ([`docs/ota.md`](../../docs/ota.md)) |
 | `enlace` | Linhas `$TIPO,...*CRC` entre modem e Pi (`quadro.h`, sem Arduino) e canais USB/UART/Wi-Fi |
 
 Compilar: `pio run -e node` ou `pio run -e gateway`. O lado do Pi é o `gateway/lora-ponte`

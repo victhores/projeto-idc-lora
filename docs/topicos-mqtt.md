@@ -16,6 +16,10 @@ Node-RED, o db-writer (que grava no banco) e qualquer outro cliente só precisam
 | `idc/<gw>/node/<id>/cmd` | clientes → Pi | não | Comando de DO em JSON |
 | `idc/<gw>/node/<id>/cmd/do/<n>` | clientes → Pi | não | Uma saída só (`n` = 1, 2): payload `1`/`0`/`true`/`false`/`"on"`/`"off"` |
 | `idc/<gw>/node/<id>/cmd/ack` | Pi → clientes | não | Resultado do comando |
+| `idc/<gw>/node/<id>/info` | Pi → clientes | sim | Versão do firmware do nó e último evento de OTA ([ota.md](ota.md)) |
+| `idc/<gw>/node/<id>/ota` | clientes → Pi | não | Pede a OTA: `{"arquivo": "no-1.2.0.bin", "id": ...}` |
+| `idc/<gw>/node/<id>/ota/estado` | Pi → clientes | sim | Andamento da OTA |
+| `idc/<gw>/gateway/ota/firmwares` | Pi → clientes | sim | Arquivos `.bin` disponíveis em `OTA_DIR` |
 | `idc/<gw>/gateway/status` | Pi → clientes | sim | `{"online": true/false}` do serviço (LWT) |
 | `idc/<gw>/gateway/enlace` | Pi → clientes | sim | Saúde do enlace com o modem LoRa. `"ok": false` = **alarme** |
 

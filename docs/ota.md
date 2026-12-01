@@ -1,0 +1,116 @@
+# OTA: atualização remota do firmware do nó
+
+O nó é atualizado sem cabo USB: o Pi manda a ordem **pelo LoRa** e o nó baixa a imagem
+**por Wi-Fi** do próprio Pi.
+
+```
+Node-RED / mosquitto_pub ──MQTT──> lora-ponte ──MSG_OTA (LoRa)──> nó
+                                       │                           │ liga o Wi-Fi
+                                       └── HTTP :8070 /fw/<sha256>.bin <──┘ baixa, confere o SHA-256,
+                                                                            grava na outra partição e reinicia
+nó ──MSG_INFO "ota_nova" (LoRa)──> lora-ponte ──ACK_INFO──> nó  (a imagem nova fica)
+```
+
+## Por que o arquivo não vai pelo LoRa
+
+Um firmware do nó tem ~350 kB. A SF7/125 kHz cabem ~240 bytes por pacote, com ~0,4 s de ar cada,
+mais as confirmações: seriam **15 a 20 minutos** ocupando o único canal da rede, com todos os nós
+sem conseguir falar. Pelo Wi-Fi leva poucos segundos. O LoRa só leva a ordem (45 bytes), então a
+OTA continua sendo comandada pelo mesmo caminho de tudo o mais.
+
+Requisito: o nó precisa alcançar uma rede Wi-Fi que chegue ao Pi. O Wi-Fi só liga durante a OTA.
+
+## Segurança e integridade
+
+- O nó só baixa do IP do Pi gravado no firmware (`PI_IP` em `include/wifi_segredos.h`).
+- O nome do arquivo no servidor é o **SHA-256** da imagem, e a ordem pelo LoRa leva o SHA-256
+  inteiro. O nó calcula o SHA-256 enquanto grava e **descarta** a imagem se não bater.
+- O servidor só entrega imagens que foram pedidas por MQTT (com usuário e senha do broker) e
+  conferidas: cabeçalho de app do ESP32-S3, tamanho plausível, nome sem `/`. Se o arquivo for
+  trocado na pasta depois de liberado, ele não é mais servido.
+- Limite conhecido: o LoRa não é assinado (como o resto do protocolo). Alguém com um rádio na
+  mesma frequência e `NET_ID` pode, no máximo, mandar o nó baixar de novo uma imagem que já foi
+  aprovada no Pi; não consegue fazer o nó rodar um firmware próprio.
+
+## Proteção contra imagem ruim
+
+A gravação vai na partição livre (`app0`/`app1`); a imagem em uso não é tocada. Depois do boot
+na imagem nova o nó manda `INFO ota_nova` até o gateway confirmar com `ACK_INFO`. **Volta sozinho**
+para a imagem anterior se:
+
+- reiniciar 3 vezes sem confirmar (travou no boot, watchdog), ou
+- passar 5 minutos sem o ACK (a imagem nova não consegue falar com o gateway).
+
+Ao voltar, manda `INFO ota_voltou`. Tudo isso fica na NVS (namespace `ota`) e não depende do
+rollback do bootloader.
+
+As saídas digitais voltam a desligadas no reinício (como em qualquer reset do nó). Atualize com o
+processo em condição segura.
+
+## Passo a passo
+
+1. **Uma vez, no nó:** criar `firmware/no-gateway/include/wifi_segredos.h` (copiar do
+   `wifi_segredos_exemplo.h`) com o Wi-Fi, o IP do Pi e `OTA_PORTA` (8070). Gravar pela USB
+   (`pio run -e node -t upload`). Daí em diante, as próximas versões vão por OTA.
+2. **Gerar a versão nova:** subir `FW_MAJOR/FW_MINOR/FW_PATCH` em `src/node/main.cpp` e compilar
+   (`pio run -e node`). A imagem é `.pio/build/node/firmware.bin` (não o `.elf`).
+3. **Copiar para o Pi** com um nome que diga a versão:
+   ```bash
+   scp .pio/build/node/firmware.bin pi@<pi>:/var/lib/lora-ponte/firmware/no-1.2.0.bin
+   ```
+4. **Pedir a OTA** do nó `1A2B` (id da tela do nó):
+   ```bash
+   mosquitto_pub -h <pi> -u <usuario> -P <senha> -t idc/gw1/node/1A2B/ota \
+     -m '{"arquivo": "no-1.2.0.bin", "id": "ota-1"}'
+   ```
+5. **Acompanhar:**
+   ```bash
+   mosquitto_sub -h <pi> -u <usuario> -P <senha> -v -t 'idc/gw1/node/1A2B/ota/estado' -t 'idc/gw1/node/1A2B/info'
+   ```
+   `enviando` → `baixando` → `concluida` (com `"fw": "1.2.0"`). O nó fica sem STATUS durante o
+   download e o reinício (pode aparecer *offline* por alguns segundos). A tela do nó mostra o
+   progresso em %.
+
+## Tópicos MQTT
+
+| Tópico | Sentido | Payload |
+| --- | --- | --- |
+| `node/<id>/ota` | → Pi | `{"arquivo": "no-1.2.0.bin", "id": <qualquer>}` ou só o nome em texto |
+| `node/<id>/ota/estado` (retido) | Pi → | `{"id", "estado", "arquivo", "sha256", "tamanho", "tentativas", "fw"?, "erro"?, "ts"}` |
+| `node/<id>/info` (retido) | Pi → | `{"node", "fw": "1.1.0", "evento", "erro", "ota_sha", "rssi", "snr", "ts"}` (a cada boot do nó) |
+| `gateway/ota/firmwares` (retido) | Pi → | `{"arquivos": [{"arquivo", "tamanho"}], "ts"}` (para montar uma lista no painel) |
+
+Estados de `ota/estado`:
+
+| Estado | Significado |
+| --- | --- |
+| `recusada` | O Pi não aceitou o pedido (arquivo inexistente, não é imagem do ESP32-S3, outra OTA em andamento...). `erro` diz o porquê |
+| `enviando` | Ordem indo pelo LoRa (até 4 vezes, a cada 4 s) |
+| `baixando` | O nó aceitou e está baixando |
+| `concluida` | O nó reiniciou na imagem nova e falou com o gateway. `fw` = versão nova |
+| `erro` | O nó não conseguiu (`erro`: `wifi`, `http`, `tamanho`, `espaco`, `gravacao`, `sha256`, `ocupado`, `tempo`) e segue na versão antiga |
+| `voltou` | A imagem nova não se confirmou e o nó voltou para a anterior |
+| `sem_resposta` / `sem_confirmacao` | Passaram 6 min sem o nó responder / sem a imagem nova aparecer |
+
+## Sem placas
+
+O simulador faz a OTA dos nós virtuais, baixando de verdade do servidor do lora-ponte:
+
+```bash
+mkdir -p /tmp/fw && cp <algum firmware.bin> /tmp/fw/no-1.2.0.bin
+python -m lora_ponte.simulador --pty /tmp/lora-sim --nos 2 --ota-url http://127.0.0.1:8070
+LORA_CANAIS=serial:/tmp/lora-sim OTA_DIR=/tmp/fw MQTT_HOST=<broker> python -m lora_ponte
+```
+
+Testes: `gateway/lora-ponte/tests/test_ota.py` (inclui ponta a ponta com o simulador e o
+contrato de bytes C × Python dos pacotes novos em `test_contrato_c.py`).
+
+## Arquivos
+
+| Onde | O quê |
+| --- | --- |
+| `firmware/no-gateway/lib/protocolo/protocolo.h` | `PacoteOta`, `PacoteInfo`, eventos e erros |
+| `firmware/no-gateway/lib/ota/` | Download, SHA-256, NVS, confirmação e volta |
+| `firmware/no-gateway/src/node/main.cpp` | Versão do firmware, MSG_INFO, recepção do MSG_OTA |
+| `gateway/lora-ponte/lora_ponte/ota.py` | Pasta de firmwares e servidor HTTP |
+| `gateway/lora-ponte/lora_ponte/rede.py` | Andamento da OTA (envio, repetição, prazos, estados) |

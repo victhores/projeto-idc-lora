@@ -9,6 +9,10 @@ Por uma serial virtual (Linux / Raspberry Pi):
     python -m lora_ponte.simulador --pty /tmp/lora-sim --nos 3
     LORA_CANAIS=serial:/tmp/lora-sim python -m lora_ponte
 
+OTA: o nó virtual responde ao MSG_OTA e "reinicia" numa versão nova. Com ``--ota-url``
+(ex.: http://127.0.0.1:8070) ele baixa de verdade do servidor do lora-ponte e confere o
+SHA-256, como o nó real faz.
+
 Por UDP (como o modem com Wi-Fi):
 
     LORA_CANAIS=udp:127.0.0.1:1700 python -m lora_ponte
@@ -18,20 +22,38 @@ Por UDP (como o modem com Wi-Fi):
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import random
 import select
 import socket
+import threading
 import time
+import urllib.request
 from typing import Callable, List, Optional
 
 from . import protocolo as p
 from . import quadro
 
 
+def baixar_e_conferir(url_base: str, tamanho: int, sha256: bytes) -> int:
+    """O que o nó real faz no download. Retorna o código de ErroOta."""
+    try:
+        with urllib.request.urlopen(f"{url_base}/fw/{sha256.hex()}.bin", timeout=15) as r:
+            dados = r.read()
+    except OSError:
+        return 2                                            # OTA_ERRO_HTTP
+    if len(dados) != tamanho:
+        return 3                                            # OTA_ERRO_TAMANHO
+    if hashlib.sha256(dados).digest() != sha256:
+        return 6                                            # OTA_ERRO_SHA
+    return 0
+
+
 class NoVirtual:
     def __init__(self, node_id: int, enviar: Callable[[bytes], None], agora: float,
-                 rnd: random.Random, periodo_di_s: float = 25.0) -> None:
+                 rnd: random.Random, periodo_di_s: float = 25.0,
+                 ota_url: Optional[str] = None, ota_duracao_s: float = 3.0) -> None:
         self.id = node_id
         self._enviar = enviar
         self._rnd = rnd
@@ -48,19 +70,88 @@ class NoVirtual:
         self.proxima_di = agora + rnd.expovariate(1 / periodo_di_s)
         self.boot_pendente = True
         self.resposta_pendente = False
+        # INFO e OTA
+        self.fw = [1, 1, 0]
+        self.ota_url = ota_url
+        self.ota_duracao_s = ota_duracao_s
+        self.seq_info = rnd.randrange(65536)
+        self.info: Optional[tuple] = (p.INFO_BOOT, 0, b"\0" * 4)   # (evento, erro, sha4)
+        self.info_seq = 0
+        self.info_prazo = 0.0
+        self.info_tentativas = 0
+        self.ota_pedida: Optional[tuple] = None             # (tamanho, sha256)
+        self.ota_fim: Optional[float] = None
+        self.ota_resultado: Optional[int] = None
+        self.ota_sha4 = b"\0" * 4
 
     def _status(self, motivo: int) -> None:
         st = p.Status(self.id, self.seq, motivo, self.di, self.dout, list(self.ai))
         self._enviar(p.montar_status(st))
         self.seq = (self.seq + 1) & 0xFFFF
 
+    def _novo_info(self, evento: int, erro: int = 0, sha4: bytes = b"\0" * 4) -> None:
+        self.info = (evento, erro, sha4[:4])
+        self.info_seq = self.seq_info
+        self.seq_info = (self.seq_info + 1) & 0xFFFF
+        self.info_prazo = 0.0
+        self.info_tentativas = 0
+
+    def _enviar_info(self, agora: float) -> None:
+        evento, erro, sha4 = self.info
+        self._enviar(p.montar_info(self.id, self.info_seq, evento,
+                                   ".".join(map(str, self.fw)), sha4, erro))
+        self.info_tentativas += 1
+        self.info_prazo = agora + min(2 ** self.info_tentativas, 10)
+        if self.info_tentativas >= 6 and evento != p.INFO_OTA_NOVA:
+            self.info = None
+
+    def _passo_ota(self, agora: float) -> bool:
+        if self.ota_pedida and self.ota_fim is None:        # aceitou: "liga o Wi-Fi"
+            tamanho, sha = self.ota_pedida
+            self.ota_sha4 = sha[:4]
+            evento_aceita = p.montar_info(self.id, self.seq_info, p.INFO_OTA_ACEITA,
+                                          ".".join(map(str, self.fw)), sha)
+            self.seq_info = (self.seq_info + 1) & 0xFFFF
+            self._enviar(evento_aceita)
+            self.ota_fim = agora + self.ota_duracao_s
+            if self.ota_url:
+                def baixar():
+                    self.ota_resultado = baixar_e_conferir(self.ota_url, tamanho, sha)
+                threading.Thread(target=baixar, daemon=True).start()
+            else:
+                self.ota_resultado = 0
+            return True
+        if self.ota_fim is not None:                         # "baixando": rádio mudo
+            if agora < self.ota_fim or self.ota_resultado is None:
+                return True
+            erro, self.ota_pedida, self.ota_fim = self.ota_resultado, None, None
+            self.ota_resultado = None
+            if erro:
+                self._novo_info(p.INFO_OTA_ERRO, erro, self.ota_sha4)
+                return False
+            # "Reinicia" na imagem nova
+            self.fw[2] += 1
+            self.seq = 0
+            self.esperando_ack = False
+            self.boot_pendente = True
+            self.proximo_hb = agora + self._rnd.uniform(0.5, 1.5)
+            self.seq_info = self._rnd.randrange(65536)
+            self._novo_info(p.INFO_OTA_NOVA, 0, self.ota_sha4)
+            return True
+        return False
+
     def passo(self, agora: float) -> None:
+        if self._passo_ota(agora):
+            return
         if self.boot_pendente:
             if agora < self.proximo_hb:
                 return
             self.boot_pendente = False
             self._status(p.MOT_BOOT)
             self._prox_hb(agora)
+            return
+        if self.info and agora >= self.info_prazo:
+            self._enviar_info(agora)
             return
         if self.resposta_pendente:
             self.resposta_pendente = False
@@ -103,6 +194,14 @@ class NoVirtual:
                         (seq - self.seq_ack_primeiro) & 0xFFFF <= \
                         (ultimo - self.seq_ack_primeiro) & 0xFFFF:
                     self.esperando_ack = False
+            elif tipo == p.MSG_ACK_INFO:
+                node, seq = p.decodificar_ack(dados, p.MSG_ACK_INFO)
+                if node == self.id and self.info and seq == self.info_seq:
+                    self.info = None
+            elif tipo == p.MSG_OTA:
+                node, _, tamanho, sha = p.decodificar_ota(dados)
+                if node == self.id and self.ota_fim is None and sha[:4] != self.ota_sha4:
+                    self.ota_pedida = (tamanho, sha)
             elif tipo == p.MSG_COMANDO:
                 node, _, mascara, valor = p.decodificar_comando(dados)
                 if node == self.id:
@@ -118,7 +217,8 @@ class ModemVirtual:
 
     def __init__(self, escrever: Callable[[bytes], None], n_nos: int = 2,
                  perda: float = 0.0, semente: Optional[int] = None,
-                 periodo_di_s: float = 25.0, relogio: Callable[[], float] = time.monotonic):
+                 periodo_di_s: float = 25.0, relogio: Callable[[], float] = time.monotonic,
+                 ota_url: Optional[str] = None, ota_duracao_s: float = 3.0):
         self._escrever = escrever
         self._relogio = relogio
         self._rnd = random.Random(semente)
@@ -130,7 +230,8 @@ class ModemVirtual:
         self._buf = bytearray()
         agora = relogio()
         self.nos: List[NoVirtual] = [
-            NoVirtual(0x1000 + 0x111 * (i + 1), self._do_no, agora, self._rnd, periodo_di_s)
+            NoVirtual(0x1000 + 0x111 * (i + 1), self._do_no, agora, self._rnd, periodo_di_s,
+                      ota_url, ota_duracao_s)
             for i in range(n_nos)]
         self._escrever(quadro.montar("BOOT", 1, "simulador", f"{p.NET_ID:02X}", 0))
 
@@ -179,7 +280,7 @@ def _rodar_pty(link: str, args) -> None:
     os.symlink(caminho, link)
     print(f"serial virtual: {link} -> {caminho}  (LORA_CANAIS=serial:{link})", flush=True)
     modem = ModemVirtual(lambda b: os.write(mestre, b), args.nos, args.perda, args.semente,
-                         args.periodo_di)
+                         args.periodo_di, ota_url=args.ota_url)
     try:
         while True:
             r, _, _ = select.select([mestre], [], [], 0.05)
@@ -197,7 +298,7 @@ def _rodar_udp(destino: str, args) -> None:
     sock.bind(("0.0.0.0", 0))
     print(f"enviando para udp {alvo[0]}:{alvo[1]}", flush=True)
     modem = ModemVirtual(lambda b: sock.sendto(b, alvo), args.nos, args.perda, args.semente,
-                         args.periodo_di)
+                         args.periodo_di, ota_url=args.ota_url)
     while True:
         r, _, _ = select.select([sock], [], [], 0.05)
         if r:
@@ -216,6 +317,9 @@ def main() -> None:
     ap.add_argument("--periodo-di", type=float, default=25.0,
                     help="média de segundos entre mudanças de DI de cada nó")
     ap.add_argument("--semente", type=int, help="semente aleatória (repetível)")
+    ap.add_argument("--ota-url", metavar="URL",
+                    help="servidor de firmware do lora-ponte (ex.: http://127.0.0.1:8070); "
+                         "sem ele, a OTA dos nós virtuais é só de faz de conta")
     args = ap.parse_args()
     try:
         if args.pty:

@@ -11,6 +11,7 @@ from . import __version__
 from .canais import criar_canal
 from .config import Config, ler_arquivo_env
 from .mqtt import ClienteMqtt
+from .ota import RepositorioFirmware, ServidorFirmware
 from .ponte import Ponte
 
 
@@ -27,8 +28,16 @@ def main() -> None:
              cfg.gateway_id, ", ".join(cfg.canais), cfg.mqtt_host, cfg.mqtt_porta)
 
     canais = [criar_canal(c, cfg.baud) for c in cfg.canais]
+    firmwares = servidor = None
+    if cfg.ota_porta:
+        firmwares = RepositorioFirmware(cfg.ota_dir)
+        try:
+            servidor = ServidorFirmware(firmwares, porta=cfg.ota_porta)
+        except OSError as e:
+            log.error("OTA desligada: não abri a porta %d (%s)", cfg.ota_porta, e)
+            firmwares = None
     ponte = Ponte(canais, publicar=lambda *a: None, reset_cmd=cfg.reset_cmd,
-                  reset_apos_s=cfg.reset_apos_s)
+                  reset_apos_s=cfg.reset_apos_s, firmwares=firmwares)
     mqtt = ClienteMqtt(cfg.mqtt_host, cfg.mqtt_porta, cfg.mqtt_usuario, cfg.mqtt_senha,
                        cfg.prefixo, ponte.fila)
     ponte.ligar_mqtt(mqtt.publicar)
@@ -37,9 +46,13 @@ def main() -> None:
     signal.signal(signal.SIGTERM, lambda *_: parar.set())   # systemctl stop
     signal.signal(signal.SIGINT, lambda *_: parar.set())    # Ctrl+C
     mqtt.iniciar()
+    if servidor:
+        servidor.iniciar()
     try:
         ponte.rodar(parar)
     finally:
+        if servidor:
+            servidor.parar()
         mqtt.parar()
         log.info("encerrado")
 

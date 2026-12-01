@@ -27,6 +27,7 @@ from typing import Callable, Dict, List, Optional, Sequence
 
 from . import quadro
 from .canais import Canal
+from .ota import ErroFirmware, RepositorioFirmware
 from .rede import Rede, agora_iso
 
 log = logging.getLogger(__name__)
@@ -48,7 +49,8 @@ class Ponte:
     def __init__(self, canais: Sequence[Canal], publicar: Callable[[str, dict, bool], None],
                  relogio: Callable[[], float] = time.monotonic,
                  reset_cmd: str = "", reset_apos_s: float = 20.0,
-                 fila: Optional[queue.Queue] = None) -> None:
+                 fila: Optional[queue.Queue] = None,
+                 firmwares: Optional[RepositorioFirmware] = None) -> None:
         self.canais: List[Canal] = list(canais)
         self.fila: queue.Queue = fila or queue.Queue()
         self._publicar = publicar
@@ -68,6 +70,7 @@ class Ponte:
         self._reset_cmd = reset_cmd
         self._reset_apos_s = reset_apos_s
         self._ultimo_reset = -1e9
+        self.firmwares = firmwares          # None = OTA desligada
 
     def ligar_mqtt(self, publicar: Callable[[str, dict, bool], None]) -> None:
         """Troca a função de publicação (a ponte é criada antes do cliente MQTT)."""
@@ -118,6 +121,7 @@ class Ponte:
             self._mensagem_mqtt(ev[1], ev[2], ev[3])
         elif tipo == "mqtt_conectado":
             self._avaliar_enlace(forcar=True)
+            self._publicar_firmwares()
 
     # ------------------------------------------------------------------ modem -> Pi
     def _linha_do_modem(self, canal: Canal, linha: bytes) -> None:
@@ -222,6 +226,10 @@ class Ponte:
                     pass
             return
 
+        if partes[2:] == ["ota"]:
+            self._pedido_ota(node, payload)
+            return
+
         if partes[2] != "cmd" or partes[3:4] == ["ack"]:
             return
         try:
@@ -238,6 +246,36 @@ class Ponte:
                             "ts": agora_iso()}, False)
             return
         self.rede.comando(node, mascara, valor, cmd_id)
+
+    # ------------------------------------------------------------------ OTA
+    def _pedido_ota(self, node: int, payload: bytes) -> None:
+        """node/<id>/ota  {"arquivo": "no-1.2.0.bin", "id": 7}  (ou só o nome, em texto)."""
+        try:
+            doc = json.loads(payload)
+        except ValueError:
+            doc = payload.decode("utf-8", "replace").strip()
+        if isinstance(doc, str):
+            doc = {"arquivo": doc}
+        ota_id = doc.get("id") if isinstance(doc, dict) else None
+        arquivo = doc.get("arquivo") if isinstance(doc, dict) else None
+        try:
+            if self.firmwares is None:
+                raise ErroFirmware("OTA desligada neste gateway (OTA_HTTP_PORTA=0)")
+            img = self.firmwares.preparar(arquivo)
+        except ErroFirmware as e:
+            log.warning("OTA recusada para node %04X: %s", node, e)
+            self._publicar(f"node/{node:04X}/ota/estado",
+                           {"id": ota_id, "estado": "recusada", "erro": str(e),
+                            "arquivo": arquivo, "ts": agora_iso()}, False)
+            return
+        self.firmwares.liberar(img)
+        self._publicar_firmwares()
+        self.rede.ota(node, img.sha256, img.tamanho, img.arquivo, ota_id)
+
+    def _publicar_firmwares(self) -> None:
+        if self.firmwares is not None:
+            self._publicar("gateway/ota/firmwares",
+                           {"arquivos": self.firmwares.listar(), "ts": agora_iso()}, True)
 
     # ------------------------------------------------------------------ tempo
     def _tarefas_periodicas(self) -> None:
