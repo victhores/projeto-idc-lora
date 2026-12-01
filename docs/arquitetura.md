@@ -43,7 +43,8 @@ Formato dos pacotes LoRa: [`protocolo-lora.md`](protocolo-lora.md).
 ## Nuvem
 
 O Node-RED roda no próprio Pi e é acessado pela internet por túnel (Tailscale Funnel, recomendado, ou
-Cloudflare Tunnel), com senha. Opcional: bridge do Mosquitto para um broker gratuito (trecho comentado
+Cloudflare Tunnel), com senha. Em uso desde 01/12/2026: https://raspberrypi.tail2cfa7b.ts.net/dashboard/
+(usuário `equipe`; senha com a equipe). Opcional: bridge do Mosquitto para um broker gratuito (trecho comentado
 em `gateway/mosquitto/mosquitto.conf`). Ver [`gateway-raspberry-pi.md`](gateway-raspberry-pi.md#9-acesso-pela-internet).
 
 ## OTA (bônus, depois)
