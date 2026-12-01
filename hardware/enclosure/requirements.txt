@@ -1,0 +1,2 @@
+cadquery>=2.4
+ocp_vscode>=2.0
