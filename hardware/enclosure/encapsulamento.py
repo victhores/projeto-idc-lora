@@ -1,7 +1,7 @@
 """Caixa impressa em 3D do no LoRa, para trilho DIN (desafio "encapsulamento impresso").
 
-PROTOTIPO com medidas genericas de catalogo: o layout da placa ainda nao existe no KiCad.
-Trocar as medidas e posicoes das secoes 1, 4 e 6 pelas reais e gerar de novo. Ver README.md.
+Medidas e posicoes da placa-base rev A (125 x 95 mm) vem de layout_placa.json, gerado a partir
+do KiCad por extrair_layout.py. Se o layout mudar: rodar extrair_layout.py e depois este script.
 
 Rodar com o visualizador aberto (extensao OCP CAD Viewer do VS Code):
     python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt   # uma vez
@@ -12,14 +12,24 @@ explodida) e o trilho DIN. Com EXPORTAR = True, grava os STL em stl/ ja na posic
 Eixos: X = comprimento da placa, Y = largura, Z = altura. Medidas em mm.
 """
 
+import json
+from pathlib import Path
+
 import cadquery as cq
-from ocp_vscode import show
+
+try:                                       # visualizador do VS Code (opcional)
+    from ocp_vscode import show
+except ImportError:
+    show = None
+
+LAYOUT = json.loads((Path(__file__).resolve().parent / "layout_placa.json").read_text(encoding="utf-8"))
 
 # ---------------------------------------------------------------------------
-# 1. Medidas (genericas: trocar pelas reais quando o layout da placa existir)
+# 1. Medidas (placa-base rev A, lidas de layout_placa.json)
 # ---------------------------------------------------------------------------
-PCB_C, PCB_L, PCB_E = 100.0, 70.0, 1.6   # placa-base: comprimento, largura, espessura
-FURO_BORDA = 4.0                          # centro do furo de fixacao ate a borda
+PCB_C = LAYOUT["placa"]["comprimento"]    # 125 mm
+PCB_L = LAYOUT["placa"]["largura"]        # 95 mm
+PCB_E = 1.6                               # espessura
 ALT_SOB = 5.0                             # espaco embaixo da placa (pontas soldadas)
 ALT_SOBRE = 20.0                          # componente mais alto acima da placa
 
@@ -42,8 +52,12 @@ ALT_BASE = FUNDO + IN_Z
 Z_PCB = FUNDO + ALT_SOB                   # face de baixo da placa
 TOPO_PCB = Z_PCB + PCB_E                  # face de cima da placa
 
-FUROS_PCB = [(sx * (PCB_C / 2 - FURO_BORDA), sy * (PCB_L / 2 - FURO_BORDA))
-             for sx in (-1, 1) for sy in (-1, 1)]
+FUROS_PCB = [tuple(f) for f in LAYOUT["furos"]]   # H1..H4 (nao simetricos: H4 fica no meio da borda de cima)
+H = LAYOUT["heltec"]
+HX, HY = H["centro"]                      # centro do Heltec; USB-C na parede de X negativo
+H_X0, H_X1 = HX - H["comprimento"] / 2, HX + H["comprimento"] / 2
+OLED_X = (H_X0 + 6, H_X0 + 30)            # janela do OLED a partir da ponta do USB (conferir na placa)
+ANTENA_X = H_X1 + 2                       # SMA de painel na parede de cima (Y+), perto do IPEX
 PILARES = [(sx * (IN_X / 2 - 3.3), sy * (IN_Y / 2 - 3.3)) for sx in (-1, 1) for sy in (-1, 1)]
 
 
@@ -68,33 +82,49 @@ def perfil_xz(pontos, y0, y1):
 
 
 # ---------------------------------------------------------------------------
-# 4. Placa-base e componentes (blocos simples, so para ver se cabem)
+# 4. Placa-base e componentes (posicoes reais do KiCad; blocos simples, so para ver se cabem)
 # ---------------------------------------------------------------------------
+BORNE_ALT = 10.0                          # altura do borne KF301 acima da placa
+
+
 def placa_e_componentes():
     z = TOPO_PCB
+    placa = caixa((-PCB_C / 2, PCB_C / 2), (-PCB_L / 2, PCB_L / 2), (Z_PCB, TOPO_PCB))
+    for x, y in FUROS_PCB:
+        placa = placa.cut(cilindro(x, y, Z_PCB - 0.1, 3.2, PCB_E + 0.2))
     pecas = {
-        "placa": (caixa((-PCB_C / 2, PCB_C / 2), (-PCB_L / 2, PCB_L / 2), (Z_PCB, TOPO_PCB)), "darkgreen"),
-        # Heltec V3 em barras femeas (8,5 mm); USB-C para a parede de X negativo
-        "barras femeas": (caixa((-47, -0), (-13, 13), (z, z + 8.5)), "black"),
-        "heltec": (caixa((-48, 2.2), (-12.75, 12.75), (z + 8.5, z + 10.1)), "royalblue"),
-        "oled": (caixa((-42, -18), (-7, 7), (z + 10.1, z + 11.6)), "gray"),
-        "usb-c": (caixa((-49.5, -42), (-4.5, 4.5), (z + 10.1, z + 13.3)), "silver"),
-        # dois reles SRD-05VDC e o modulo ADS1115
-        "rele 1": (caixa((12, 31), (8, 23.5), (z, z + 15.5)), "deepskyblue"),
-        "rele 2": (caixa((33, 47), (8, 23.5), (z, z + 15.5)), "deepskyblue"),
-        "ads1115": (caixa((12, 40), (-22, -5), (z, z + 10)), "midnightblue"),
+        "placa": (placa, "darkgreen"),
+        # Heltec V3 em barras femeas (8,5 mm), USB-C para a parede de X negativo
+        "barras femeas": (caixa((H_X0 + 3.5, H_X1 - 3.5), (HY - 12.7, HY + 12.7), (z, z + 8.5)), "black"),
+        "heltec": (caixa((H_X0, H_X1), (HY - 12.75, HY + 12.75), (z + 8.5, z + 10.1)), "royalblue"),
+        "oled": (caixa(OLED_X, (HY - 7, HY + 7), (z + 10.1, z + 11.6)), "gray"),
+        "usb-c": (caixa((H_X0 - 1.5, H_X0 + 6), (HY - 4.5, HY + 4.5), (z + 10.1, z + 13.3)), "silver"),
+        "ipex": (cilindro(H_X1 - 3, HY, z + 10.1, 3, 1.5), "gold"),
+        "c1 100uF": (cilindro(*LAYOUT["c1"], z, 8, 13), "black"),
     }
-    # bornes 5,08 mm: 8 vias na borda de Y negativo (24 V, DI1..4, COM), 9 na de Y positivo (AI, DO)
-    for nome, vias, y in (("bornes entradas", 8, -PCB_L / 2), ("bornes saidas", 9, PCB_L / 2)):
-        comp = vias * 5.08
-        y0, y1 = (y, y + 7.5) if y < 0 else (y - 7.5, y)
-        pecas[nome] = (caixa((-comp / 2, comp / 2), (y0, y1), (z, z + 10)), "seagreen")
-    # LEDs de 3 mm: um por entrada e por saida
-    for i in range(4):
-        pecas[f"led di{i + 1}"] = (cilindro(-20 + i * 6, -24, z, 3, 5), "yellow")
-    for i in range(2):
-        pecas[f"led do{i + 1}"] = (cilindro(22 + i * 21, 3, z, 3, 5), "red")
+    for r in LAYOUT["reles"]:                # SRD-05VDC: 19 x 15,5 x 15,5 mm
+        x, y = r["centro"]
+        pecas[r["ref"]] = (caixa((x - 9.5, x + 9.5), (y - 7.75, y + 7.75), (z, z + 15.5)), "deepskyblue")
+    a = LAYOUT["ads1115"]                    # modulo 28 x 17 mm em soquete, corpo para Y negativo
+    ax = (a["x"][0] + a["x"][1]) / 2
+    pecas["ads1115"] = (caixa((ax - 14, ax + 14), (a["pinos_y"] - 15.5, a["pinos_y"] + 1.5), (z + 8.5, z + 10.1)), "midnightblue")
+    for t in LAYOUT["bornes"]:
+        x0, x1, y0, y1 = t["caixa"]
+        pecas[t["ref"]] = (caixa((x0, x1), (y0, y1), (z, z + BORNE_ALT)), "seagreen")
+    for led in LAYOUT["leds"]:
+        pecas[led["ref"]] = (cilindro(*led["centro"], z, 3, 5), led["cor"])
     return pecas
+
+
+def abertura_borne(t, folga=1.5):
+    """Janela na parede em frente a entrada dos fios de um borne (vai do topo da placa ate +10 mm)."""
+    x0, x1, y0, y1 = t["caixa"]
+    zz = (TOPO_PCB, TOPO_PCB + BORNE_ALT)
+    if t["parede"] in ("x-", "x+"):
+        x = -(IN_X / 2 + PAREDE / 2) if t["parede"] == "x-" else IN_X / 2 + PAREDE / 2
+        return caixa((x - 2, x + 2), (y0 + folga, y1 - folga), zz)
+    y = -(IN_Y / 2 + PAREDE / 2) if t["parede"] == "y-" else IN_Y / 2 + PAREDE / 2
+    return caixa((x0 + folga, x1 - folga), (y - 2, y + 2), zz)
 
 
 # ---------------------------------------------------------------------------
@@ -111,17 +141,17 @@ def base():
     for x, y in PILARES:                       # pilares dos parafusos da tampa
         corpo = corpo.union(cilindro(x, y, FUNDO, 7, IN_Z)).cut(cilindro(x, y, ALT_BASE - 10, 2.5, 10.1))
 
-    # aberturas dos fios nas paredes longas, na altura dos bornes: duas janelas de 22 mm em
-    # vez de uma de 50 mm, para a impressora conseguir fazer a "ponte" de cima sem suporte
-    for sy in (-1, 1):
-        y = sy * (IN_Y / 2 + PAREDE / 2)
-        for x0, x1 in ((-24, -2), (2, 24)):
-            corpo = corpo.cut(caixa((x0, x1), (y - 2, y + 2), (TOPO_PCB, TOPO_PCB + 10)))
-    # USB do Heltec (parede X negativo) e antena SMA (parede X positivo)
+    # uma janela por borne, em frente a entrada dos fios (no maximo 14 mm de vao, para a
+    # impressora fazer a "ponte" de cima sem suporte)
+    for t in LAYOUT["bornes"]:
+        corpo = corpo.cut(abertura_borne(t))
+    # USB do Heltec (parede X negativo), na altura do conector
     x = -(IN_X / 2 + PAREDE / 2)
-    corpo = corpo.cut(caixa((x - 2, x + 2), (-6.5, 6.5), (TOPO_PCB + 7.5, TOPO_PCB + 15.5)))
-    antena = cq.Workplane("YZ").circle(3.25).extrude(PAREDE + 2)
-    corpo = corpo.cut(antena.translate((IN_X / 2 - 1, 0, TOPO_PCB + 12)))
+    corpo = corpo.cut(caixa((x - 2, x + 2), (HY - 6.5, HY + 6.5), (TOPO_PCB + 7.5, TOPO_PCB + 15.5)))
+    # antena: SMA de painel na parede de cima (Y+), logo depois da ponta do Heltec onde fica o IPEX
+    y = IN_Y / 2 - 1
+    antena = cq.Workplane("XZ").circle(3.25).extrude(-(PAREDE + 2))
+    corpo = corpo.cut(antena.translate((ANTENA_X, y, TOPO_PCB + 14)))
     # furos do clipe DIN
     for x in (-24, 22):
         corpo = corpo.cut(cilindro(x, 0, -0.1, 3.4, FUNDO + 0.2))
@@ -136,15 +166,20 @@ def tampa():
     placa = placa.edges("|Z").fillet(RAIO)
     placa = placa.faces(">Z").workplane().pushPoints(PILARES).cskHole(3.4, 6.5, 90)
     z = (-1, TAMPA_E + 1)
-    placa = placa.cut(caixa((-43, -17), (-8, 8), z))              # janela do OLED
-    placa = placa.cut(caixa((-22, 0), (-25.5, -22.5), z))          # LEDs das entradas
-    placa = placa.cut(caixa((20, 45), (1.5, 4.5), z))              # LEDs das saidas
-    for sy in (-1, 1):                                             # chave de fenda dos bornes
-        y = sy * (PCB_L / 2 - 3.5)
-        placa = placa.cut(caixa((-23, 23), (y - 2, y + 2), z))
-    for i in range(5):                                             # ventilacao sobre os reles
-        x = 14 + i * 7
-        placa = placa.cut(caixa((x - 1.2, x + 1.2), (-20, -6), z))
+    placa = placa.cut(caixa((OLED_X[0] - 1, OLED_X[1] + 1), (HY - 8, HY + 8), z))   # janela do OLED
+    for led in LAYOUT["leds"]:                                     # um furo de 3,5 mm por LED
+        placa = placa.cut(cilindro(*led["centro"], z[0], 3.5, z[1] - z[0]))
+    for t in LAYOUT["bornes"]:                                     # chave de fenda dos parafusos
+        xs = [p[0] for p in t["pinos"]]; ys = [p[1] for p in t["pinos"]]
+        if t["parede"] in ("x-", "x+"):
+            placa = placa.cut(caixa((xs[0] - 2, xs[0] + 2), (min(ys) - 2, max(ys) + 2), z))
+        else:
+            placa = placa.cut(caixa((min(xs) - 2, max(xs) + 2), (ys[0] - 2, ys[0] + 2), z))
+    for r in LAYOUT["reles"]:                                      # ventilacao sobre os reles
+        x, y = r["centro"]
+        for i in range(5):
+            xv = x - 7 + i * 3.5
+            placa = placa.cut(caixa((xv - 1.0, xv + 1.0), (y - 6, y + 6), z))
     return placa
 
 
@@ -230,7 +265,8 @@ if __name__ == "__main__":
     for nome, (obj, cor) in placa_e_componentes().items():
         adiciona(obj, nome, cor)
 
-    show(*objetos, names=nomes, colors=cores, alphas=transp)
+    if show is not None:
+        show(*objetos, names=nomes, colors=cores, alphas=transp)
     print(f"caixa: {EXT_X:.0f} x {EXT_Y:.0f} x {ALT_BASE + TAMPA_E:.0f} mm (sem o clipe)")
 
     if EXPORTAR:
