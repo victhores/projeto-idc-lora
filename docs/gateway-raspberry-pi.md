@@ -282,18 +282,36 @@ quantidade de nós; o nome de cada nó e de cada canal vem do cadastro no banco 
 O professor aceita o Node-RED no Pi como "nuvem", desde que dê para acessar de qualquer lugar. Antes de
 expor, **ligue a senha do Node-RED** (seção 9.3).
 
+**Como está hoje (01/12/2026):** publicado pelo Tailscale Funnel, com senha.
+
+| O quê | Endereço | Usuário | Senha |
+| --- | --- | --- | --- |
+| Dashboard | https://raspberrypi.tail2cfa7b.ts.net/dashboard/ | `equipe` | com a equipe (não fica no git) |
+| Editor de flows | https://raspberrypi.tail2cfa7b.ts.net/ | `admin` | com a equipe (não fica no git) |
+
+Funciona em qualquer navegador, inclusive no celular, sem instalar nada. Só a porta 1880 (Node-RED)
+passa pelo túnel; MQTT (1883) e PostgreSQL (5432) continuam fechados para a internet.
+
 ### 9.1 Tailscale Funnel (recomendado: grátis e sem domínio)
+
+O Pi precisa de **internet direta**. Rede com login em página do navegador (Wi-Fi de visitante,
+algumas redes da faculdade) não serve, porque o Pi não tem tela para fazer o login: use o hotspot do
+celular (`sudo nmcli dev wifi connect "<rede>" password "<senha>"`).
 
 ```bash
 curl -fsSL https://tailscale.com/install.sh | sh
-sudo tailscale up                     # abre um link para entrar na conta Tailscale
-sudo tailscale funnel --bg 1880       # publica o Node-RED na internet com HTTPS
+sudo tailscale up                     # mostra um link: abra no PC ou celular e entre na conta Tailscale
+sudo tailscale funnel --bg 1880       # na 1ª vez mostra outro link para habilitar o Funnel: abra e aprove
 tailscale funnel status               # mostra o endereço: https://<nome-do-pi>.<sua-rede>.ts.net/
 ```
 
-Na primeira vez o Tailscale pede para habilitar o Funnel no painel da conta (o próprio comando mostra
-o link). O endereço fica fixo e funciona em qualquer navegador, sem instalar nada no celular de quem
-acessa. Para parar: `sudo tailscale funnel --https=443 off`.
+- O endereço fica fixo e **continua valendo depois de reiniciar o Pi** (`--bg` deixa a configuração salva).
+- Logo depois de ligar o Funnel pela primeira vez, o endereço leva **alguns minutos** para funcionar
+  (DNS e certificado HTTPS). Se o navegador guardou o erro, tente numa aba anônima.
+- A rede da faculdade pode bloquear endereços `.ts.net`: para testar, use o celular no 4G, com o
+  Wi-Fi desligado. Na mesma rede do Pi também dá para abrir direto: `http://<ip-do-pi>:1880/dashboard/`
+  (o IP sai com `hostname -I`).
+- Desligar: `sudo tailscale funnel --https=443 off`. Religar: `sudo tailscale funnel --bg 1880`.
 
 Para acesso só da equipe (sem ficar público), use `tailscale serve --bg 1880` e instale o app do
 Tailscale nos celulares/PCs da equipe.
@@ -313,23 +331,32 @@ temporário (muda a cada reinício), bom só para demonstração.
 
 ### 9.3 Senha no Node-RED
 
+São dois logins: **editor** (`admin`, só a equipe) e **dashboard** (`equipe`, pode ser passado ao
+professor). A senha fica só como hash, no `settings.js` do volume do Node-RED (`/data/settings.js`),
+nunca no git.
+
+No Pi, dentro de `gateway/`, troque as senhas nas duas primeiras linhas e cole o bloco inteiro:
+
 ```bash
-docker compose exec node-red node-red admin hash-pw      # digite a senha; copie o hash
+SENHA_ADMIN='troque-aqui'      # editor de flows, usuário: admin
+SENHA_DASH='troque-aqui'       # dashboard, usuário: equipe
+hash() { docker compose exec -T -e S="$1" node-red sh -c 'cd /usr/src/node-red && node -e "console.log(require(\"bcryptjs\").hashSync(process.env.S, 8))"' | tr -d '\r'; }
+HA=$(hash "$SENHA_ADMIN"); HD=$(hash "$SENHA_DASH")
+docker compose exec -T node-red cp /data/settings.js /data/settings.js.bak
+docker compose exec -T -e HA="$HA" -e HD="$HD" node-red sh -c 'grep -q "^    adminAuth: {" /data/settings.js || sed -i "s#^module.exports = {#module.exports = {\n    adminAuth: { type: \"credentials\", users: [{ username: \"admin\", password: \"$HA\", permissions: \"*\" }] },\n    httpNodeAuth: { user: \"equipe\", pass: \"$HD\" },#" /data/settings.js'
+docker compose restart node-red
 ```
 
-No volume do Node-RED, edite `/data/settings.js` (`docker compose exec node-red vi /data/settings.js`)
-e descomente/preencha:
+O bloco guarda uma cópia (`settings.js.bak`) antes de mexer e não aplica duas vezes. Testado com senhas
+com espaço e símbolos: sem senha, `/dashboard` e `/flows` respondem 401; com a senha certa, 200.
 
-```js
-adminAuth: {                       // editor de fluxos
-  type: "credentials",
-  users: [{ username: "admin", password: "<hash>", permissions: "*" }]
-},
-httpNodeAuth: { user: "equipe", pass: "<hash>" },   // dashboard
-```
+- **Esqueceu a senha / quer trocar:** volte a cópia e rode o bloco de novo com as senhas novas:
+  `docker compose exec node-red cp /data/settings.js.bak /data/settings.js`.
+- **O volume do Node-RED foi apagado** (`docker compose down -v`, `docker volume rm`): a senha some
+  junto e o Node-RED volta a ficar aberto. Rode o bloco de novo.
+- Conferir de fora: `curl -s -o /dev/null -w '%{http_code}\n' https://<endereço>/flows` deve dar `401`.
 
-`docker compose restart node-red`. Não exponha a porta 1883 (MQTT) nem a 8086/3000 na internet; só o
-Node-RED passa pelo túnel.
+Não exponha a porta 1883 (MQTT) nem a 5432 (PostgreSQL) na internet; só o Node-RED passa pelo túnel.
 
 ## 10. Desenvolver sem placas (simulador)
 
@@ -368,3 +395,8 @@ Testes automáticos (também rodam no CI): `python -m pytest gateway/lora-ponte/
 | `failed to bind host port 0.0.0.0:5432: address already in use` | PostgreSQL instalado direto no Pi ocupando a porta: `sudo systemctl disable --now postgresql` |
 | db-writer: `failed to resolve host None` | O psycopg mostra `None`, mas o nome que não resolve é `postgres`: contêiner do banco fora da rede (veja a linha acima); `docker compose down && docker compose up -d` |
 | db-writer: `password authentication failed` | Senha do `.env` trocada depois da primeira subida; `ALTER USER idc PASSWORD '...'` ou recriar o volume |
+| `git pull`: `Could not resolve hostname github.com` (+ "make sure you have the correct access rights") | O Pi está **sem internet ou sem DNS**; não é permissão. `ping -c3 8.8.8.8` e `ping -c3 github.com`. Sem internet: hotspot do celular. Só DNS: `sudo nmcli con mod "<conexão>" ipv4.dns "8.8.8.8 1.1.1.1" ipv4.ignore-auto-dns yes && sudo nmcli con up "<conexão>"` |
+| `git pull`: `Permission denied (publickey)` | O repositório é privado: a chave do Pi (`~/.ssh/id_ed25519.pub`) precisa estar no GitHub (deploy key só leitura, cadastrada pelo dono do repositório). Não rode `git` com `sudo`: o root não tem a chave |
+| Endereço do Funnel não abre | Esperar alguns minutos depois de ligar; testar no 4G (a rede da faculdade pode bloquear `.ts.net`); conferir `tailscale funnel status` e `docker compose ps` |
+| Página *Ao vivo* sem dados | Senha do broker no Node-RED: no editor, broker *Mosquitto do gateway*, usuário `nodered` + senha do `passwd`, *Deploy* |
+| Mudei de branch e o dashboard não mudou | O Node-RED só lê o `flows.json` ao iniciar e o db-writer roda da imagem: `docker compose up -d --build && docker compose restart node-red` |
