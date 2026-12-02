@@ -13,9 +13,6 @@ Campo ──fios──> Nó Heltec V3 (PCB) ──LoRa 916,8 MHz──> Heltec V
 
 **Entrega e apresentação:** 04/12/2026. A PCI é feita pela própria equipe.
 
-Usando um agente de IA (Claude Code, Codex, Cursor, Copilot)? O contexto do projeto para ele está em
-[`AGENTS.md`](AGENTS.md).
-
 ## Equipe
 
 | Integrante | Parte | Pastas |
