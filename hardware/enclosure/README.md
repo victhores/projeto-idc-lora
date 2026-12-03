@@ -4,7 +4,7 @@ Desafio bônus "encapsulamento impresso" (+1 ponto, [`docs/requisitos.md`](../..
 Caixa impressa em 3D para a placa-base do nó, presa em trilho DIN de 35 mm.
 
 > **Rev B da caixa (03/12/2026).** Feita para a placa rev A **com o Heltec no footprint correto (U2)**,
-> lida do arquivo do KiCad do Victor de 02/12 (`no-idc-victor-0212-2049.kicad_pcb`). Posições dos furos, Heltec,
+> lida de `../pcb-node/no-idc.kicad_pcb` (versão de 02/12 com U2 e 8 jumpers). Posições dos furos, Heltec,
 > bornes, relés, LEDs e de todos os componentes vêm do KiCad pelo `extrair_layout.py`, e o
 > `encapsulamento.py` confere que nenhum componente encosta na caixa.
 

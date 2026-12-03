@@ -8,7 +8,10 @@ isolacao dos PC817.
 
 Uso (KiCad 7/8 com pcbnew no Python, numpy e scipy):
     python3 rotear.py ../no-idc.kicad_pcb saida.kicad_pcb [semente] [iteracoes] [custo_via] [crescimento]
-A placa da rev A saiu com: semente 0, 45 iteracoes, custo de via 300, crescimento 1,3 (9 jumpers).
+A placa da rev A saiu com: FTURN=100, semente 0, 45 iteracoes, custo de via 300, crescimento 1,3
+(8 jumpers curtos, quase todos retos, 65 mm de fio no total). Nenhum jumper passa embaixo do Heltec (U2)
+nem do modulo ADS1115 (J13). Variaveis de ambiente opcionais: FCOST (custo da F.Cu, padrao 4) e
+FTURN (custo de cada curva de um jumper, padrao 6; com 6 saem 7 jumpers, mas longos e com curvas).
 A entrada precisa estar sem trilhas (saida do gerar_pcb.py).
 """
 import sys, heapq, math, random, json
@@ -83,12 +86,33 @@ edgedist = np.minimum.reduce([ii*G, (NX-1-ii)*G, jj*G, (NY-1-jj)*G])
 lx = ii*G; ly = jj*G
 field_region = (lx >= 84) & (ly <= 42)
 
+# Sem jumper (F.Cu) embaixo dos modulos encaixados em barra femea: Heltec (U2) e ADS1115 (J13).
+def _pads_mm(ref):
+    fp = b.FindFootprintByReference(ref)
+    return [(ToMM(p.GetPosition().x) - X0, ToMM(p.GetPosition().y) - Y0) for p in fp.Pads()] if fp else []
+NOJUMP = []
+_u = _pads_mm('U2')
+if _u:
+    xs_, ys_ = [p[0] for p in _u], [p[1] for p in _u]
+    NOJUMP.append((min(xs_) - 3.6, min(ys_) - 1.4, max(xs_) + 3.6, max(ys_) + 1.4))   # 50,2 x 25,5 mm
+_a = _pads_mm('J13')
+if _a:
+    xs_, ys_ = [p[0] for p in _a], [p[1] for p in _a]
+    cx_ = (min(xs_) + max(xs_)) / 2
+    NOJUMP.append((cx_ - 14, ys_[0] - 1.5, cx_ + 14, ys_[0] + 15.5))                  # modulo 28 x 17 mm
+nojump = np.zeros((NX, NY), bool)
+for (a0, b0, a1, b1) in NOJUMP:
+    nojump |= (lx >= a0 - 1.0) & (lx <= a1 + 1.0) & (ly >= b0 - 1.0) & (ly <= b1 + 1.0)
+print('zonas sem jumper:', [tuple(round(v, 1) for v in z) for z in NOJUMP])
+
 DIRS = [(1,0),(-1,0),(0,1),(0,-1),(1,1),(1,-1),(-1,1),(-1,-1)]
 
 import time
 ITERS = int(sys.argv[4]) if len(sys.argv) > 4 else 20
 VIA_COST = float(sys.argv[5]) if len(sys.argv) > 5 else 60.0
-FCOST = 4.0
+import os
+FCOST = float(os.environ.get('FCOST', '4.0'))
+FTURN = float(os.environ.get('FTURN', '6.0'))
 PGROW = float(sys.argv[6]) if len(sys.argv) > 6 else 1.5
 INF = float('inf')
 nets = [n for n in pads_of if len(pads_of[n]) > 1]
@@ -104,6 +128,7 @@ def hard_for(n):
         blk = binary_dilation(foreign, structure=disk(hw + CLR + MARGIN))
         blk |= edgedist < (EDGE + hw)
         blk |= (~field_region) if is_field(n) else field_region
+        if l == 1: blk |= nojump
         out.append(blk)
     return out
 HARD = {n: hard_for(n) for n in nets}
@@ -173,7 +198,7 @@ def astar_cost(sources, targets, cost, viaok):
                 step = 1.4142 * cc
             else: step = cc
             if l == 1: step *= FCOST
-            if d0 >= 0 and d0 != di: step += 0.5 if l == 0 else 6.0
+            if d0 >= 0 and d0 != di: step += 0.5 if l == 0 else FTURN
             ns = (a, c, l); ng = gc + step
             if ng < g.get(ns, INF):
                 g[ns] = ng; par[ns] = s; heapq.heappush(openh, (ng + h(a, c), ng, ns, di))

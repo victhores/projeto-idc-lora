@@ -1,4 +1,5 @@
-"""Afasta referencias e textos da serigrafia que encostam em pads, em outras linhas da serigrafia ou na borda.
+"""Afasta referencias e textos da serigrafia que encostam em pads, jumpers (F.Cu e vias), em outras linhas
+da serigrafia, em textos soltos da placa ou na borda. Os jumpers ficam onde estao: so os textos se movem.
 
 Uso (pcbnew do KiCad 7): /usr/bin/python3 ajustar_serigrafia.py no-idc.kicad_pcb no-idc.kicad_pcb
 """
@@ -27,6 +28,13 @@ for fp in b.GetFootprints():
             fixed.append(g.GetEffectiveShape())
     for p in fp.Pads():
         pads.append(p.GetEffectiveShape(pcbnew.F_Cu))
+jumpers = []    # fios por cima da placa: trilhas em F.Cu e vias, com folga para a espessura do fio
+for tr in b.GetTracks():
+    if tr.GetClass() == 'PCB_VIA' or tr.GetLayer() == pcbnew.F_Cu:
+        jumpers.append(tr.GetEffectiveShape(pcbnew.F_Cu))
+for d in b.GetDrawings():
+    if d.GetLayer() == SILK:
+        fixed.append(d.GetEffectiveShape())
 edge = b.GetBoardEdgesBoundingBox(); edge.Inflate(-M(0.6))
 
 def ok(t, idx, placed):
@@ -34,7 +42,7 @@ def ok(t, idx, placed):
     if not (edge.Contains(bb.GetOrigin()) and edge.Contains(bb.GetEnd())): return False
     tp = text_poly(t, M(0.1))
     others = [q for j, q in placed.items() if j != idx]
-    return not (hits(tp, fixed) or hits(tp, pads) or hits(tp, others))
+    return not (hits(tp, fixed) or hits(tp, pads) or hits(tp, jumpers, M(0.4)) or hits(tp, others))
 
 placed = {i: text_poly(t, 0) for i, (fp, t) in enumerate(texts)}
 bad = [i for i, (fp, t) in enumerate(texts) if not ok(t, i, placed)]

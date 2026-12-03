@@ -21,8 +21,6 @@ Qtd,Referencias,Valor,Footprint,Montar
 1,J6,DO1: COM NA NF,"TerminalBlock_Phoenix_MKDS-1,5-3-5.08_1x03_P5.08mm_Horizontal",sim
 1,J7,DO2: COM NA NF,"TerminalBlock_Phoenix_MKDS-1,5-3-5.08_1x03_P5.08mm_Horizontal",sim
 1,J8,AI1 AI2 0V,"TerminalBlock_Phoenix_MKDS-1,5-3-5.08_1x03_P5.08mm_Horizontal",sim
-1,J10,Heltec V3 - J2,PinSocket_1x18_P2.54mm_Vertical,sim
-1,J11,Heltec V3 - J3,PinSocket_1x18_P2.54mm_Vertical,sim
 1,J12,EXPANSAO,PinHeader_1x08_P2.54mm_Vertical,sim
 1,J13,Modulo ADS1115,PinSocket_1x10_P2.54mm_Vertical,sim
 1,JP2,MODO DO1: 24V|COM|0V,PinHeader_1x03_P2.54mm_Vertical,sim
@@ -37,6 +35,7 @@ Qtd,Referencias,Valor,Footprint,Montar
 2,R33 R34,10k,R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal,sim
 2,R41 R42,22k 1%,R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal,sim
 1,U1,K7805-1000R3 (ou TSR 1-2450),Converter_DCDC_TRACO_TSR-1_THT,sim
+1,U2,Heltec WiFi LoRa 32 V3,Heltec_WiFi_LoRa32_V3,sim
 4,U11 U12 U13 U14,PC817,DIP-4_W7.62mm,sim
 2,C30 C31,100nF,C_Disc_D5.0mm_W2.5mm_P5.00mm,NAO (fase 2)
 1,J9,AO1 0V,"TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal",NAO (fase 2)
