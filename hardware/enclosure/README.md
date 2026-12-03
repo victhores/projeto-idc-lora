@@ -69,14 +69,14 @@ mesa aquecida, Marlin, bico 0,4, filamento 1,75 mm, e o *Start/End G-code* dele.
 | --- | --- | --- |
 | `caixa-no-clipe_din-PLA.gcode` | 25 min | ~5 g |
 | `caixa-no-tampa-PLA.gcode` | 3 h 20 min | ~35 g |
-| `caixa-no-base-PLA.gcode` | 6 h 20 min | ~71 g |
+| `caixa-no-base-PLA.gcode` | 6 h 15 min | ~71 g |
 
 | Parâmetro | Valor |
 | --- | --- |
 | Material | PLA 1,75 mm, bico 210/205 °C, mesa 60 °C |
 | Camada | 0,2 mm (primeira 0,25 mm) |
 | Paredes | 3 perímetros, 5 camadas em cima e 4 embaixo |
-| Preenchimento | 20 % giroide |
+| Preenchimento | 15 % giroide |
 | Suporte | nenhum |
 | Aderência | brim de 4 mm na base e 3 mm na tampa |
 | Retração | 3 mm a 40 mm/s, com Z hop de 0,2 mm |
