@@ -9,7 +9,7 @@ Responsavel: Victor. Ferramenta: KiCad 8.
 | `fabricacao/` | Gerbers, BOM e arquivo de montagem de cada revisao enviada |
 | `enclosure/` | Caixa 3D para trilho DIN (fonte + STL) |
 
-Marco critico: PCI enviada para fabricacao ate 05/11/2026.
+Entrega final: 04/12/2026. PCB feita em casa (face simples).
 
 Levantamento completo (blocos, pinos, BOM, proximos passos): [`pcb-node/README.md`](pcb-node/README.md).
 Resumo: fonte 24 V -> 5 V chaveada com protecao, 4 entradas digitais isoladas por PC817,

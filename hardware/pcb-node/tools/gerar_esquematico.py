@@ -23,9 +23,13 @@ from sexpr import Sym, dump, find, first, fmt, parse  # noqa: E402
 
 SYMDIR = os.environ.get("KICAD_SYMBOL_DIR",
                         os.environ.get("KICAD8_SYMBOL_DIR", "/usr/share/kicad/symbols"))
+LOCAL_LIB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib")
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "no-idc.kicad_sch")
 PROJECT = "no-idc"
 ROOT_UUID = "6f1c2a7e-3b7d-4c55-9a51-2f3d0c1b9e10"
+# Fase 2 (saida 0-10 V e RS-485) fora da PCB caseira face simples da rev A: os simbolos
+# continuam no esquematico, mas sem footprint na placa. True volta a colocar na placa.
+FASE2_NA_PLACA = False
 _ns = _uuid.UUID("0b8f3c52-6d0e-4a52-8d3a-9a3b1f4c7e21")
 
 
@@ -54,7 +58,7 @@ FP = {
     "DO15": "Diode_THT:D_DO-15_P10.16mm_Horizontal",
     "DO201": "Diode_THT:D_DO-201AD_P15.24mm_Horizontal",
     "LED": "LED_THT:LED_D3.0mm",
-    "TO92": "Package_TO_SOT_THT:TO-92_Inline",
+    "TO92": "Package_TO_SOT_THT:TO-92_Inline_Wide",  # passo 2,54 mm: mais facil na PCB caseira
     "DIP4": "Package_DIP:DIP-4_W7.62mm",
     "DIP8": "Package_DIP:DIP-8_W7.62mm",
     "RELAY": "Relay_THT:Relay_SPDT_SANYOU_SRD_Series_Form_C",
@@ -106,35 +110,38 @@ part(B, "C5", "Device:C", "100nF", "C", {"1": "VMON_24V", "2": "GND"})
 part("7 - Mecanica", "#FLG01", "power:PWR_FLAG", "PWR_FLAG", "", {"1": "+24V"})
 part("7 - Mecanica", "#FLG02", "power:PWR_FLAG", "PWR_FLAG", "", {"1": "GND"})
 part("7 - Mecanica", "#FLG04", "power:PWR_FLAG", "PWR_FLAG", "", {"1": "+5V_HELTEC"})
-part("7 - Mecanica", "#FLG05", "power:PWR_FLAG", "PWR_FLAG", "", {"1": "+3V3"})
 part("7 - Mecanica", "#FLG06", "power:PWR_FLAG", "PWR_FLAG", "", {"1": "VIN_RAW"})
 
 # ---- 2. Heltec WiFi LoRa 32 V3 + I2C + expansao ------------------------
 B = "2 - Heltec V3, I2C e expansao"
-# Pinos de DI/DO iguais ao firmware validado na bancada (firmware/no-gateway/lib/protocolo/pinos.h):
-# DI1..DI4 = GPIO 47, 48, 33, 34 e DO1, DO2 = GPIO 4, 5.
+# Pinos iguais a firmware/no-gateway/lib/protocolo/pinos.h (trocados em 02/12/2026 para a placa
+# ter menos jumpers): DI1..DI4 = GPIO 4-7 (barra J3, de frente para os PC817), DO1/DO2 = GPIO 47/48 e
+# I2C SCL/SDA = GPIO 34/33 (barra J2, de frente para os reles e o ADS). O ALERT do ADS fica sem ligar.
 HELTEC_J2 = ["GND", "+5V_HELTEC", None, None, None, None, None, None, None, None,
-             "DI4_LOG", "DI3_LOG", "DI1_LOG", "DI2_LOG", None, None, "RS485_RO", "RS485_DI"]
+             "I2C_SCL", "I2C_SDA", "DO1_CTL", "DO2_CTL", None, None, "RS485_RO", "RS485_DI"]
 HELTEC_J2_NAMES = ["GND", "5V", "Ve", "Ve", "GPIO44/RX", "GPIO43/TX", "RST", "GPIO0/PRG",
                    "GPIO36/Vext", "GPIO35/LED", "GPIO34", "GPIO33", "GPIO47", "GPIO48",
                    "GPIO26", "GPIO21/OLED_RST", "GPIO20", "GPIO19"]
-HELTEC_J3 = ["GND", "+3V3", "+3V3", None, "EXP_IO46", "EXP_IO45", "I2C_SCL", "I2C_SDA",
-             "RS485_DE", "EXP_IO39", None, None, "ADS_ALERT", "EXP_IO3",
-             "DO1_CTL", "DO2_CTL", None, None]
+HELTEC_J3 = ["GND", "+3V3", "+3V3", None, "EXP_IO46", "EXP_IO45", "EXP_IO42", "EXP_IO41",
+             "RS485_DE", "EXP_IO39", None, None, None, "EXP_IO3",
+             "DI1_LOG", "DI2_LOG", "DI3_LOG", "DI4_LOG"]
 HELTEC_J3_NAMES = ["GND", "3V3", "3V3", "GPIO37/ADC_Ctrl", "GPIO46", "GPIO45", "GPIO42",
                    "GPIO41", "GPIO40", "GPIO39", "GPIO38", "GPIO1/VBAT", "GPIO2", "GPIO3",
                    "GPIO4", "GPIO5", "GPIO6", "GPIO7"]
-part(B, "J10", "Connector_Generic:Conn_01x18", "Heltec V3 - J2", "SOCK18",
-     {str(i + 1): n for i, n in enumerate(HELTEC_J2)}, note=HELTEC_J2_NAMES)
-part(B, "J11", "Connector_Generic:Conn_01x18", "Heltec V3 - J3", "SOCK18",
-     {str(i + 1): n for i, n in enumerate(HELTEC_J3)}, note=HELTEC_J3_NAMES)
+# Um simbolo so para o Heltec: pinos 1-18 = barra J2, 19-36 = barra J3 (lib/Heltec_LoRa32.kicad_sym).
+# Na placa: display para cima e USB para a esquerda deixam a J3 em cima e a J2 embaixo (pinout oficial).
+HELTEC_PINS = {str(i + 1): n for i, n in enumerate(HELTEC_J2)}
+HELTEC_PINS.update({str(i + 19): n for i, n in enumerate(HELTEC_J3)})
+part(B, "U2", "Heltec_LoRa32:Heltec_WiFi_LoRa32_V3", "Heltec WiFi LoRa 32 V3",
+     "Heltec_LoRa32:Heltec_WiFi_LoRa32_V3", HELTEC_PINS)
 part(B, "C6", "Device:C", "100nF", "C", {"1": "+3V3", "2": "GND"})
 part(B, "C7", "Device:C_Polarized", "10uF 16V", "CP5", {"1": "+5V_HELTEC", "2": "GND"})
 part(B, "R4", "Device:R", "4k7", "R", {"1": "+3V3", "2": "I2C_SDA"})
 part(B, "R5", "Device:R", "4k7", "R", {"1": "+3V3", "2": "I2C_SCL"})
 part(B, "J12", "Connector_Generic:Conn_01x08", "EXPANSAO", "HDR8",
-     {"1": "+3V3", "2": "GND", "3": "I2C_SDA", "4": "I2C_SCL", "5": "EXP_IO3",
-      "6": "EXP_IO39", "7": "EXP_IO45", "8": "EXP_IO46"})
+     # Mesma ordem dos pinos na barra J3 do Heltec, para a trilha nao cruzar na PCB face simples
+     {"1": "GND", "2": "+3V3", "3": "EXP_IO46", "4": "EXP_IO45", "5": "EXP_IO42",
+      "6": "EXP_IO41", "7": "EXP_IO39", "8": "EXP_IO3"})
 
 # ---- 3. Entradas digitais 24 V isoladas (4x) ---------------------------
 B = "3 - Entradas digitais 24 V"
@@ -151,7 +158,10 @@ for i in range(1, 5):
     part(B, f"U{10 + i}", "Isolator:PC817", "PC817", "DIP4",
          {"1": f"{n}_LED", "2": "COM_DI", "3": "GND", "4": f"{n}_LOG"}, cell=(next(c), i - 1))
     part(B, f"D{30 + i}", "Diode:1N4148", "1N4148", "DO35", {"A": "COM_DI", "K": f"{n}_R"}, cell=(next(c), i - 1))
-    part(B, f"R{20 + i}", "Device:R", "10k", "R", {"1": "+3V3", "2": f"{n}_LOG"}, cell=(next(c), i - 1))
+    # Pull-up opcional: o firmware ja usa o pull-up interno do ESP32 (INPUT_PULLUP). Fora da placa
+    # na rev A para a trilha de 3V3 nao cruzar as linhas das DIs na face simples.
+    part(B, f"R{20 + i}", "Device:R", "10k", "R", {"1": "+3V3", "2": f"{n}_LOG"}, cell=(next(c), i - 1),
+         dnp="pull-up interno")
     part(B, f"C{10 + i}", "Device:C", "10nF", "C", {"1": f"{n}_LOG", "2": "GND"}, cell=(next(c), i - 1))
 
 # ---- 4. Saidas digitais a rele (2x) ------------------------------------
@@ -186,7 +196,7 @@ for i in range(1, 3):
     part(B, f"D{50 + i}", "Diode:1N4148", "1N4148", "DO35", {"A": f"{n}_ADC", "K": "+3V3"}, cell=(next(c), i - 1))
     part(B, f"D{52 + i}", "Diode:1N4148", "1N4148", "DO35", {"A": "GND", "K": f"{n}_ADC"}, cell=(next(c), i - 1))
 part(B, "J13", "Connector_Generic:Conn_01x10", "Modulo ADS1115", "SOCK10",
-     {"1": "+3V3", "2": "GND", "3": "I2C_SCL", "4": "I2C_SDA", "5": "GND", "6": "ADS_ALERT",
+     {"1": "+3V3", "2": "GND", "3": "I2C_SCL", "4": "I2C_SDA", "5": "GND", "6": None,
       "7": "AI1_ADC", "8": "AI2_ADC", "9": "VMON_24V", "10": None},
      note=["VDD", "GND", "SCL", "SDA", "ADDR", "ALRT", "A0", "A1", "A2", "A3"], cell=(6, 0))
 
@@ -236,8 +246,8 @@ CELL_W, CELL_H = 46.99, 33.02
 NOTES = [
     ("1 - Alimentacao 24 V", "24 V do CLP -> PTC -> diodo contra inversao -> TVS -> regulador chaveado 5 V (SIP-3)."
      "\nD3 impede que os 5 V da placa voltem para a USB do PC. R2/R3: monitor do 24 V no ADS1115 (A2)."),
-    ("2 - Heltec V3, I2C e expansao", "Heltec encaixa em duas barras femeas 1x18. Pinos sem rotulo ficam livres."
-     "\nMEDIR a distancia entre as barras do Heltec antes do layout. R4/R5 opcionais se o modulo ADS ja tiver pull-up."),
+    ("2 - Heltec V3, I2C e expansao", "Heltec encaixa em duas barras femeas 1x18 (U2). Pinos com X ficam livres."
+     "\nSimbolo e footprint do Heltec em lib/ (Heltec_LoRa32). Barras a 22,86 mm. R4/R5 opcionais se o modulo ADS ja tiver pull-up."),
     ("3 - Entradas digitais 24 V", "Por canal: zener 8V2 + 2k2 + LED + PC817. Desligada abaixo de ~11 V, ligada com certeza acima de 15 V."
      "\nCorrente a 24 V ~5,7 mA. 1N4148 protege contra inversao. Logica invertida: entrada ativa = GPIO em 0."),
     ("4 - Saidas digitais (rele)", "BC337 aciona rele 5 V, 1N4148 de roda livre. Saida no borne NA (ou NF)."
@@ -256,7 +266,9 @@ _libcache = {}
 
 def load_lib(lib):
     if lib not in _libcache:
-        path = os.path.join(SYMDIR, lib + ".kicad_sym")
+        path = os.path.join(LOCAL_LIB, lib + ".kicad_sym")   # bibliotecas do projeto (lib/)
+        if not os.path.exists(path):
+            path = os.path.join(SYMDIR, lib + ".kicad_sym")
         _libcache[lib] = parse(open(path, encoding="utf-8").read())
     return _libcache[lib]
 
@@ -391,7 +403,8 @@ def main():
         is_power_flag = lib_id == "power:PWR_FLAG"
         fields = [
             prop("Reference", p["ref"], sx, sy - 7.62, hide=is_power_flag),
-            prop("Value", p["value"], sx, sy + 7.62 + (2.54 if tall else 0), hide=is_power_flag),
+            prop("Value", p["value"], sx, (sy + 24.13) if lib_id.startswith("Heltec_LoRa32:")
+                 else sy + 7.62 + (2.54 if tall else 0), hide=is_power_flag),
             prop("Footprint", p["fp"], sx, sy, hide=True),
             prop("Datasheet", "~", sx, sy, hide=True),
         ]
@@ -399,8 +412,10 @@ def main():
             n = len(pins)
             fields[0][3] = [S("at"), sx, snap(sy - n * 1.27 - 3.81), 0]
             fields[1][3] = [S("at"), sx, snap(sy + n * 1.27 + 3.81), 0]
+            if lib_id.startswith("Heltec_LoRa32:"):   # simbolo grande: valor dentro do retangulo
+                fields[1][3] = [S("at"), snap(sx - 7.62), snap(sy + 22.86), 0]
         sym = [S("symbol"), [S("lib_id"), lib_id], [S("at"), sx, sy, rot], [S("unit"), p["unit"]],
-               [S("in_bom"), S("no") if is_power_flag else S("yes")], [S("on_board"), S("yes")],
+               [S("in_bom"), S("no") if is_power_flag else S("yes")], [S("on_board"), S("no") if (p["dnp"] and (p["dnp"] is not True or not FASE2_NA_PLACA)) else S("yes")],
                [S("dnp"), S("yes") if p["dnp"] else S("no")],
                [S("uuid"), uid("s", key_ref)]] + fields
         for num, _n, _x, _y, _a in pins:
@@ -479,13 +494,13 @@ def write_bom(path):
     def refkey(r):
         head = r.rstrip("0123456789")
         return head, int(r[len(head):] or 0)
-    rows = sorted(groups.items(), key=lambda kv: (kv[0][2], refkey(kv[1][0])))
+    rows = sorted(groups.items(), key=lambda kv: (bool(kv[0][2]), refkey(kv[1][0])))
     with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["Qtd", "Referencias", "Valor", "Footprint", "Montar"])
         for (value, fp, dnp), refs in rows:
             refs = sorted(refs, key=refkey)
-            w.writerow([len(refs), " ".join(refs), value, fp.split(":")[-1], "NAO (fase 2)" if dnp else "sim"])
+            w.writerow([len(refs), " ".join(refs), value, fp.split(":")[-1], ("NAO (fase 2)" if dnp is True else f"NAO ({dnp})") if dnp else "sim"])
     print("escrito", os.path.normpath(path))
 
 

@@ -293,7 +293,7 @@ Pontos de atenção:
 
 **Branch:** `feat/node-adc`. **Biblioteca:** Adafruit ADS1X15.
 
-O ADS fica no I²C principal (`Wire`, GPIO 41/42). O OLED da placa usa outro barramento (etapa 7).
+O ADS fica num I²C próprio (`Wire1`, GPIO 33 = SDA, 34 = SCL). O OLED da placa usa outro barramento (etapa 7).
 
 ```cpp
 #include <Adafruit_ADS1X15.h>
@@ -618,7 +618,7 @@ A PCB concorre com o firmware até 05/11; o firmware pesado fica para depois.
 | `Brownout detector was triggered` | USB fraca alimentando rádio + Wi-Fi; usar outra porta/cabo ou a fonte da PCB |
 | DI sempre 1 ou sempre 0 | Faltou inverter (`DI_ACTIVE_LEVEL`) ou faltou pull-up na bancada |
 | OLED apagado | `Vext` (GPIO 36) não foi para LOW ou faltou o pulso de reset no GPIO 21 |
-| ADS1115 não responde | Barramento errado (`Wire` em 41/42), endereço (ADDR em GND = 0x48), módulo sem 3,3 V |
+| ADS1115 não responde | Barramento errado (`Wire1` em 33/34), endereço (ADDR em GND = 0x48), módulo sem 3,3 V |
 | Telemetria some, comandos chegam | Duas placas com o mesmo endereço; conferir NVS |
 | Erro de compilação em biblioteca da RadioHead | Apagar `.pio/` e compilar de novo (o zip é baixado uma vez e fica em cache) |
 | `native` deixa de compilar | Alguma lib nova sem `"platforms": "espressif32"` no `library.json` |
