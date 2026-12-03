@@ -3,12 +3,14 @@
 P = {}
 def p(ref, x, y, r=0): P[ref] = (x, y, r)
 # ---- Heltec (USB na borda esquerda) ----
-p('J10', 6, 11, 90)          # barra J2 do Heltec (GND, 5V, ..., DIs)
-p('J11', 6, 33.86, 90)       # barra J3 do Heltec (GND, 3V3, I2C, DOs)
-p('D3', 19.16, 7, 180)       # 1N5819: A em x=9, K em x=19.16
-p('C7', 23, 6)
-p('R5', 10, 22); p('R4', 10, 26); p('C6', 10, 30)   # embaixo do Heltec (componentes baixos)
-p('J12', 6, 40, 90)          # expansao, mesma ordem da barra J3
+# Heltec WiFi LoRa 32 V3 com o display para cima e o USB para a esquerda (pinout oficial):
+# barra J3 (GND, 3V3, expansao, DIs) em cima, y=11; barra J2 (GND, 5V, I2C, DOs) embaixo, y=33,86.
+# A origem do footprint e o pad 1 (J2-1, ponta do USB).
+p('U2', 6, 33.86, 0)
+p('D3', 19.16, 40, 180)      # 1N5819: A em x=9, K em x=19.16, perto do 5V da J2
+p('C7', 24, 40)
+p('R5', 24, 22); p('R4', 24, 26); p('C6', 10, 30)   # embaixo do Heltec (componentes baixos); pull-ups do I2C
+p('J12', 6, 4.2, 90)         # expansao, mesma ordem da barra J3 (logo acima dela)
 # ---- Alimentacao (canto inferior esquerdo) ----
 p('J1', 5.5, 50, 270); p('J2', 5.5, 74, 270)
 p('F1', 14, 45)
@@ -19,7 +21,7 @@ p('U1', 16, 74)
 p('C2', 28, 64); p('C3', 28, 69); p('C4', 28, 74)
 p('R1', 12, 85); p('D4', 22, 85)
 # ---- ADS1115 + entradas analogicas ----
-p('J13', 36, 45, 90)                 # A0 = 51,24  A1 = 53,78  A2 = 56,32
+p('J13', 26.32, 45, 90)              # SCL/SDA do soquete logo abaixo dos GPIO 34/33 da J2
 p('J8', 50, 89, 0)                   # AI1 x=50, AI2 x=55,08, 0V x=60,16
 p('R41', 50, 80, 90); p('R42', 55.08, 80, 90)          # 22k em pe, entrada embaixo
 for i, ref in enumerate(['R43', 'C21', 'D53']):        # canal 1 a esquerda

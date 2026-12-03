@@ -46,7 +46,8 @@ def net(name):
 missing=[]
 for ref,c in comps.items():
     lib,name=c['fp'].split(':')
-    m=pcbnew.FootprintLoad(f'{FPDIR}/{lib}.pretty',name)
+    local=os.path.join(HERE,'..','lib',lib+'.pretty')          # bibliotecas do projeto (lib/)
+    m=pcbnew.FootprintLoad(local if os.path.isdir(local) else f'{FPDIR}/{lib}.pretty',name)
     m.SetReference(ref); m.SetValue(c['value'])
     m.SetPath(pcbnew.KIID_PATH('/'+c['ts']))
     m.SetFPIDAsString(c['fp'])
