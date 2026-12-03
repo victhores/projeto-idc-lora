@@ -122,6 +122,18 @@ def test_info_publica_versao_e_e_confirmado():
     assert a.rede.nos[NO].fw == "1.1.0"
 
 
+def test_versao_no_status_v12():
+    """Requisito V12: depois da OTA, a versão nova aparece no status retido do nó."""
+    a = Ambiente()
+    a.rede.quadro_recebido(p.montar_status(p.Status(NO, 0, p.MOT_BOOT, 0, 0, [0, 0])), -60, 7)
+    a.info(p.INFO_BOOT, seq=1, sha=bytes(4), fw="1.1.0")
+    a.info(p.INFO_BOOT, seq=2, sha=bytes(4), fw="1.1.0")      # mesma versão: não republica
+    a.info(p.INFO_OTA_NOVA, seq=3, fw="1.1.1")
+    status = [(d, r) for s, d, r in a.pub if s == f"node/{NO:04X}/status"]
+    assert [d.get("fw") for d, _ in status] == [None, "1.1.0", "1.1.1"]
+    assert all(r for _, r in status) and all(d["online"] for d, _ in status)
+
+
 def test_ota_completa():
     a = Ambiente()
     a.rede.ota(NO, a.sha, 300000, "no-1.2.0.bin", ota_id="x1")

@@ -176,8 +176,10 @@ class Rede:
 
     def _publicar_status(self, n: InfoNo) -> None:
         log.info("node %s %s", id_topico(n.id), "online" if n.online else "offline")
-        self._publicar(f"node/{id_topico(n.id)}/status",
-                       {"online": n.online, "ts": agora_iso()}, True)
+        payload = {"online": n.online, "ts": agora_iso()}
+        if n.fw:
+            payload["fw"] = n.fw      # versão do firmware (requisito V12: OTA aparece no status)
+        self._publicar(f"node/{id_topico(n.id)}/status", payload, True)
 
     def no_retido(self, node: int, online: bool) -> None:
         """Nó que o broker lembra (status retido) mas que esta execução ainda não ouviu.
@@ -259,7 +261,10 @@ class Rede:
                 agora - n.ultimo_info[1] < INFO_DUPLICADO_S:
             return
         n.ultimo_info = (info.seq, agora)
+        fw_mudou = n.fw != info.fw
         n.fw = info.fw
+        if fw_mudou and n.online:
+            self._publicar_status(n)  # status retido passa a mostrar a versão (nova)
 
         no = id_topico(info.node)
         log.info("node %s INFO %s fw=%s%s", no, info.nome_evento, info.fw,

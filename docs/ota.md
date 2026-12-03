@@ -13,9 +13,9 @@ nó ──MSG_INFO "ota_nova" (LoRa)──> lora-ponte ──ACK_INFO──> nó
 
 ## Por que o arquivo não vai pelo LoRa
 
-Um firmware do nó tem ~350 kB. A SF7/125 kHz cabem ~240 bytes por pacote, com ~0,4 s de ar cada,
-mais as confirmações: seriam **15 a 20 minutos** ocupando o único canal da rede, com todos os nós
-sem conseguir falar. Pelo Wi-Fi leva poucos segundos. O LoRa só leva a ordem (45 bytes), então a
+O firmware do nó tem ~1 MB (31 % da partição de 3,3 MB). A SF7/125 kHz cabem ~240 bytes por pacote,
+com ~0,4 s de ar cada, mais as confirmações: seria **cerca de 1 hora** ocupando o único canal da
+rede, com todos os nós sem conseguir falar. Pelo Wi-Fi leva poucos segundos. O LoRa só leva a ordem (45 bytes), então a
 OTA continua sendo comandada pelo mesmo caminho de tudo o mais.
 
 Requisito: o nó precisa alcançar uma rede Wi-Fi que chegue ao Pi. O Wi-Fi só liga durante a OTA.
@@ -25,6 +25,8 @@ Requisito: o nó precisa alcançar uma rede Wi-Fi que chegue ao Pi. O Wi-Fi só 
 - O nó só baixa do IP do Pi gravado no firmware (`PI_IP` em `include/wifi_segredos.h`).
 - O nome do arquivo no servidor é o **SHA-256** da imagem, e a ordem pelo LoRa leva o SHA-256
   inteiro. O nó calcula o SHA-256 enquanto grava e **descarta** a imagem se não bater.
+- A porta 8070 é só da rede local: o túnel da internet (Tailscale Funnel) publica apenas a 1880
+  (Node-RED). Não exponha a 8070.
 - O servidor só entrega imagens que foram pedidas por MQTT (com usuário e senha do broker) e
   conferidas: cabeçalho de app do ESP32-S3, tamanho plausível, nome sem `/`. Se o arquivo for
   trocado na pasta depois de liberado, ele não é mais servido.
@@ -77,6 +79,7 @@ processo em condição segura.
 | --- | --- | --- |
 | `node/<id>/ota` | → Pi | `{"arquivo": "no-1.2.0.bin", "id": <qualquer>}` ou só o nome em texto |
 | `node/<id>/ota/estado` (retido) | Pi → | `{"id", "estado", "arquivo", "sha256", "tamanho", "tentativas", "fw"?, "erro"?, "ts"}` |
+| `node/<id>/status` (retido) | Pi → | `{"online", "fw", "ts"}`: a versão entra aqui também (teste V12 dos requisitos) |
 | `node/<id>/info` (retido) | Pi → | `{"node", "fw": "1.1.0", "evento", "erro", "ota_sha", "rssi", "snr", "ts"}` (a cada boot do nó) |
 | `gateway/ota/firmwares` (retido) | Pi → | `{"arquivos": [{"arquivo", "tamanho"}], "ts"}` (para montar uma lista no painel) |
 

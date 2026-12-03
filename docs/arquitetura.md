@@ -47,7 +47,9 @@ Cloudflare Tunnel), com senha. Em uso desde 01/12/2026: https://raspberrypi.tail
 (usuário `equipe`; senha com a equipe). Opcional: bridge do Mosquitto para um broker gratuito (trecho comentado
 em `gateway/mosquitto/mosquitto.conf`). Ver [`gateway-raspberry-pi.md`](gateway-raspberry-pi.md#9-acesso-pela-internet).
 
-## OTA (bônus, depois)
+## OTA (bônus)
 
-Ideia: um comando por LoRa manda o nó ligar o Wi-Fi e baixar o `.bin` do Pi por HTTP.
-Ainda não implementado.
+Um comando por LoRa (`MSG_OTA`) manda o nó ligar o Wi-Fi e baixar o `.bin` do Pi por HTTP (porta
+8070, servida pelo `lora-ponte`), conferindo o SHA-256. A imagem nova precisa ser confirmada pelo
+gateway; se não for, o nó volta sozinho para a anterior. A versão aparece em `node/<id>/status` e
+`node/<id>/info`. Ver [`ota.md`](ota.md).

@@ -11,7 +11,7 @@ Node-RED, o db-writer (que grava no banco) e qualquer outro cliente só precisam
 | Tópico | Direção | Retido | Conteúdo |
 | --- | --- | --- | --- |
 | `idc/<gw>/node/<id>/telemetry` | Pi → clientes | sim | Último STATUS do nó |
-| `idc/<gw>/node/<id>/status` | Pi → clientes | sim | `{"online": true/false, "ts": ...}` |
+| `idc/<gw>/node/<id>/status` | Pi → clientes | sim | `{"online": true/false, "fw": "1.1.0", "ts": ...}` (`fw` depois do 1º INFO do nó) |
 | `idc/<gw>/node/<id>/diag` | Pi → clientes | sim | Contadores do nó, a cada 60 s |
 | `idc/<gw>/node/<id>/cmd` | clientes → Pi | não | Comando de DO em JSON |
 | `idc/<gw>/node/<id>/cmd/do/<n>` | clientes → Pi | não | Uma saída só (`n` = 1, 2): payload `1`/`0`/`true`/`false`/`"on"`/`"off"` |
