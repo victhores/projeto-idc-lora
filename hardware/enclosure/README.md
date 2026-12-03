@@ -16,7 +16,7 @@ Caixa impressa em 3D para a placa-base do nó, presa em trilho DIN de 35 mm.
 
 | Arquivo | Conteúdo |
 | --- | --- |
-| `gcode/caixa-no-*-PLA.gcode` | **pronto para imprimir** (Marlin, PLA 1,75 mm, bico 0,4, mesa ≥ 200 × 200 mm) |
+| `gcode/caixa-no-*-PLA.gcode` | **pronto para imprimir na GTMax3D Core A2v2** (mesa 220 × 220, Marlin, PLA 1,75 mm, bico 0,4) |
 | `gcode/prusaslicer-PLA.ini` | configuração do PrusaSlicer usada para fatiar (para refatiar com outro material) |
 | `stl/base.stl`, `stl/tampa.stl`, `stl/clipe_din.stl` | peças já na posição de impressão, sem suporte |
 | `encapsulamento.py` | modelo paramétrico em CadQuery: gera os STL e confere interferências |
@@ -61,8 +61,9 @@ Caixa impressa em 3D para a placa-base do nó, presa em trilho DIN de 35 mm.
 
 ## Impressão
 
-G-codes em `gcode/`, fatiados no PrusaSlicer 2.7 (Marlin 2, peça no centro de uma mesa de 200 × 200 mm,
-que serve em mesas maiores):
+G-codes em `gcode/` para a **GTMax3D Core A2v2** do laboratório, fatiados no PrusaSlicer 2.7 com a configuração
+de máquina do tutorial do professor (UNIFESP, G. A. Christ, jul/2023): mesa 220 × 220 × 220 mm, origem no canto,
+mesa aquecida, Marlin, bico 0,4, filamento 1,75 mm, e o *Start/End G-code* dele. A peça fica no centro da mesa (110, 110).
 
 | Peça | Tempo estimado | Filamento |
 | --- | --- | --- |
@@ -80,8 +81,15 @@ que serve em mesas maiores):
 | Aderência | brim de 4 mm na base e 3 mm na tampa |
 | Retração | 3 mm a 40 mm/s, com Z hop de 0,2 mm |
 
-O início faz home (G28), aquece e risca uma linha de purga em X = 5. Não tem nivelamento automático (G29):
-nivele a mesa antes. **Imprima o clipe primeiro**: é rápido e testa o encaixe no trilho.
+O início aquece mesa e bico e espera (M190/M109) e depois roda o bloco do professor: `G28`, auto nivelamento
+`G29 V4 T`, purga de 30 mm em X = −8 e os movimentos para soltar a purga. O fim recolhe o bico, desliga tudo e apita.
+O tutorial manda aquecer antes de purgar implicitamente (o Cura insere o aquecimento); aqui ele foi posto no
+começo do bloco para a purga não sair com o bico frio. **Imprima o clipe primeiro**: é rápido e testa o encaixe
+no trilho. Leve o G-code ao cartão SD pelo computador e imprima com o professor presente, como pede o tutorial.
+
+O perfil do tutorial é "Cura ABS Qmedia" (camada 0,15 mm, ABS). Estes G-codes são para **PLA** a 0,2 mm; se o
+laboratório usar ABS, abra os STL no Cura com o perfil do professor e fatie lá (os STL já estão na posição certa,
+sem suporte).
 Para PETG (aguenta mais calor no painel), abra os STL no slicer da impressora com o perfil de PETG dela.
 
 ## Montagem
@@ -105,7 +113,7 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt   # uma ve
 python3 extrair_layout.py ../pcb-node/no-idc.kicad_pcb    # se a placa mudar
 .venv/bin/python encapsulamento.py      # confere interferências e grava os STL
 .venv/bin/python previa.py && .venv/bin/python vista_de_cima.py
-prusa-slicer --export-gcode --load gcode/prusaslicer-PLA.ini --center 100,100 -o gcode/caixa-no-base-PLA.gcode stl/base.stl
+prusa-slicer --export-gcode --load gcode/prusaslicer-PLA.ini --center 110,110 -o gcode/caixa-no-base-PLA.gcode stl/base.stl
 ```
 
 `encapsulamento.py --ver` mostra a montagem no OCP CAD Viewer do VS Code.
