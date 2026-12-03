@@ -1,7 +1,11 @@
-ERC report (2026-10-29T19:56:42, Encoding UTF8)
+ERC report (2026-12-02T00:30:08, Encoding UTF8)
 Report includes: Errors, Warnings, Exclusions
 
 ***** Sheet /
+[pin_to_pin]: Os pinos do tipo Alimentação de saída e Alimentação de saída estão conectados
+    ; error
+    @(11550 mils, 6200 mils): Symbol #FLG05 Pin 1 [pwr, Alimentação de saída, Linha]
+    @(9350 mils, 2050 mils): Symbol U2 Pin 20 [3V3, Alimentação de saída, Linha]
 [lib_symbol_issues]: O símbolo TSR_1-2450 não foi encontrado na biblioteca 'Regulator_Switching'
     ; warning
     @(5200 mils, 2950 mils): Symbol U1 [TSR_1-2450]
@@ -38,7 +42,7 @@ Report includes: Errors, Warnings, Exclusions
     @(8900 mils, 11250 mils): Symbol U14 [PC817]
 [same_local_global_label]: Local and global labels have same name
     ; warning
-    @(14450 mils, 2950 mils): Symbol #PWR032 Hidden pin 1 [+3V3, Alimentação de entrada, Linha]
+    @(10750 mils, 2950 mils): Symbol #PWR032 Hidden pin 1 [+3V3, Alimentação de entrada, Linha]
     @(11550 mils, 6300 mils): Label '+3V3'
 [lib_symbol_mismatch]: O símbolo 'LED' não bate com a cópia existente na biblioteca 'Device'
     ; warning
@@ -66,7 +70,7 @@ Report includes: Errors, Warnings, Exclusions
     ; warning
     @(20950 mils, 5550 mils): Symbol Q2 [BC337]
 
- ** ERC messages: 20  Errors 0  Warnings 20
+ ** ERC messages: 21  Errors 1  Warnings 20
 
  ** Ignored checks:
     - Global label only appears once in the schematic

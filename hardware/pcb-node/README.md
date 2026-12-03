@@ -60,9 +60,9 @@ flowchart LR
     PROT -- "+24V" --> RELE
     PROT -- "+24V (monitor)" --> ADS
     BUCK -- "+5V" --> RELE
-    DIIN --> OPTO -- "GPIO 47, 48, 33, 34" --> ESP
-    ESP -- "GPIO 4, 5" --> RELE --> DOOUT
-    AIIN --> DIV --> ADS -- "I2C GPIO 41/42" --> ESP
+    DIIN --> OPTO -- "GPIO 4, 5, 6, 7" --> ESP
+    ESP -- "GPIO 47, 48" --> RELE --> DOOUT
+    AIIN --> DIV --> ADS -- "I2C GPIO 33/34" --> ESP
     ESP -. "I2C" .-> DAC
     ESP -. "UART GPIO 19/20/40" .-> RS485
 ```
@@ -86,7 +86,8 @@ flowchart LR
 - **Antes do layout:** medir com paquímetro a distância entre as duas fileiras de pinos e a
   posição da antena. O manual da Heltec não traz essa medida. Deixar a antena para fora da
   borda da placa e sem cobre embaixo dela.
-- Barra de expansão de 8 pinos com 3V3, GND, I2C e 4 GPIOs livres, para o que surgir até a entrega.
+- Barra de expansão J12 de 8 pinos, na mesma ordem da barra J3 do Heltec para a trilha não cruzar na
+  placa face simples: GND, 3V3, IO46, IO45, IO42, IO41, IO39, IO3.
 
 ### 3. Entradas digitais 24 V isoladas (x4)
 - Zener 8,2 V + resistor 2k2 + LED amarelo + LED do PC817, para cada canal.
@@ -96,7 +97,8 @@ flowchart LR
 - **1N4148 em antiparalelo:** se alguém ligar a entrada invertida, a corrente passa por ele e o
   LED do opto não queima.
 - **LED amarelo em série:** mostra o estado da entrada sem precisar de PC (ajuda na banca, V02).
-- **Lado do ESP32:** pull-up de 10k para 3V3 e 10 nF de filtro. Lógica invertida: entrada em
+- **Lado do ESP32:** pull-up interno do ESP32 (`INPUT_PULLUP`, já usado no firmware) e 10 nF de filtro. Os
+  pull-ups externos R21–R24 continuam no esquemático, mas fora da placa na rev A. Lógica invertida: entrada em
   24 V → GPIO em 0. O firmware lê "ativo" como nível baixo (`lerEntradasDigitais()` no `src/node/main.cpp`).
 - **Isolação:** o lado de campo (DIx, COM) não tem ligação elétrica com o GND da placa. O teste
   V02 de continuidade passa.
@@ -122,7 +124,12 @@ flowchart LR
 - A meta de erro ≤ 1 % (V04) se cumpre com calibração de 2 pontos no firmware (0 V e 10 V),
   que corrige a tolerância dos resistores.
 
-### 6. Fase 2 (footprints na placa, componentes não montados)
+### 6. Fase 2 (fora da placa na rev A)
+
+Na rev A caseira (face simples) estes blocos ficaram **fora da PCB**: os símbolos continuam no
+esquemático, mas com "não colocar na placa". Para voltar com eles, mude `FASE2_NA_PLACA = True` em
+`tools/gerar_esquematico.py`.
+
 - **Saída 0–10 V:** módulo MCP4725 + LM358 alimentado em 24 V com ganho 3 (3,3 V → 9,9 V).
 - **RS-485:** MAX3485 (3,3 V), terminação de 120 Ω por jumper, para Modbus RTU.
 - Custam pouco espaço e evitam refazer a placa se der tempo.
@@ -135,12 +142,16 @@ os GPIOs 1, 2, 4–7, 19, 20, 47 e 48. Evitamos 35–38, 26, 21 (reset do OLED),
 
 | Função | GPIO | Barra/pino do Heltec | Obs. |
 | --- | --- | --- | --- |
-| DI1..DI4 | 47, 48, 33, 34 | J2-13, J2-14, J2-12, J2-11 | Lógica invertida. Mesmos pinos do firmware validado na bancada (10/11/2026). 33/34 estão livres no ESP32-S3FN8 do V3 (sem PSRAM) |
-| DO1, DO2 | 4, 5 | J3-15, J3-16 | Antes eram 45/46 (strapping) e depois 47/48. GPIO 6 e 7 ficam livres |
-| I2C SDA / SCL | 41 / 42 | J3-8 / J3-7 | I2C padrão da placa no Arduino |
-| ALERT do ADS1115 | 2 | J3-13 | Opcional |
+| DI1..DI4 | 4, 5, 6, 7 | J3-15..J3-18 | Lógica invertida. Barra de cima, de frente para os PC817 |
+| DO1, DO2 | 47, 48 | J2-13, J2-14 | Barra de baixo, do lado dos relés |
+| I2C SDA / SCL | 33 / 34 | J2-12 / J2-11 | `Wire1`; logo acima dos pinos SDA/SCL do soquete do ADS. 33/34 estão livres no ESP32-S3FN8 do V3 (sem PSRAM) |
+| ALERT do ADS1115 | não ligado | — | O firmware não usa; continua no pino ALRT do módulo |
 | RS-485 TX / RX / DE | 19 / 20 / 40 | J2-18 / J2-17 / J3-9 | Fase 2 |
-| Expansão | 3, 39, 45, 46 | J3-14, J3-10, J3-6, J3-5 | 3, 45 e 46 são de strapping: não forçar nível no boot |
+| Expansão | 3, 39, 41, 42, 45, 46 | J3-14, J3-10, J3-8, J3-7, J3-6, J3-5 | 3, 45 e 46 são de strapping: não forçar nível no boot |
+
+Os pinos de DI, DO e I2C foram trocados de barra em 02/12/2026 (antes: DI 47, 48, 33, 34; DO 4, 5;
+I2C 41/42). Com o Heltec na orientação certa, DIs e DOs se cruzavam e a placa precisava de 13 jumpers;
+agora são 8. O `firmware/no-gateway/lib/protocolo/pinos.h` já está com os pinos novos.
 | 5 V (entrada) | — | J2-2 | Via 1N5819 |
 | 3V3 (saída do LDO do Heltec) | — | J3-2, J3-3 | Alimenta ADS1115, pull-ups e MAX3485 |
 | GND | — | J2-1, J3-1 | |
@@ -171,19 +182,98 @@ confira na compra.
 | Módulo ADS1115 | 1 | Eletrogate, Baú da Eletrônica, Mercado Livre | 30 |
 | PC817 | 4 | Qualquer loja | 3 |
 | Bornes KF301 5,08 mm (2 e 3 vias) | 8 | Qualquer loja ("borne KRE") | 12 |
-| Barra de pinos fêmea 1x40 | 1 | Qualquer loja | 4 |
+| Barra de pinos fêmea 1x40 (46 pinos por placa) | 2 | Qualquer loja | 8 |
+| Barra de pinos macho 1x40 + 2 jumpers (shunts) | 1 | Qualquer loja | 4 |
 | Diodos (1N5822, 1N5819, 1N4738A, 1N4148, P6KE33CA) | 17 | Qualquer loja | 10 |
 | BC337, LEDs, PTC, resistores, capacitores | ~45 | Qualquer loja | 20 |
 | **Componentes por placa** | | | **~100–130** |
-| PCB JLCPCB, 5 unidades até 100×100 mm, frete e impostos | — | jlcpcb.com | ~150–200 (total) |
+| PCB caseira: placa cobreada face simples 10×15 cm, percloreto | — | Qualquer loja | ~30 |
 
 Lista completa por referência em [`bom.csv`](bom.csv).
 
+## Layout da PCB (rev A, caseira, face simples)
+
+`no-idc.kicad_pcb` é a placa de **125 × 95 mm** (cabe numa placa cobreada de 10 × 15 cm), **roteada**:
+componentes na face de cima, trilhas na face de baixo (B.Cu) e **8 jumpers de fio** por cima (as trilhas
+em F.Cu). O DRC fica limpo com isolação de 0,4 mm: nenhuma violação e nenhuma ligação faltando. Plano de GND em
+B.Cu com 1 mm de isolação e quinas arredondadas (`tools/plano_terra.py`), 1 mm para dentro da borda, sem GND no
+lado de campo das DIs e nos contatos dos relés. Espessura mínima de 1,5 mm (sem filetes nem pontas que
+parecem falha na impressão) e pads de GND ligados direto no plano, sem raios de alívio térmico. Se
+preencher o plano de novo no KiCad (tecla B), use esses mesmos ajustes.
+
+**Heltec (U2):** símbolo e footprint do WiFi LoRa 32 V3 em `lib/` (`Heltec_LoRa32`, tabelas `sym-lib-table`
+e `fp-lib-table` do projeto). Com o display para cima e o USB para a esquerda, a barra **J3** (3V3, DIs,
+expansão) fica **em cima** e a **J2** (5V, I2C, DOs) **embaixo**, como no pinout oficial da Heltec. A versão
+anterior tinha as duas barras trocadas.
+
+| Região | O que tem |
+| --- | --- |
+| Alto, à esquerda | Heltec (U2) com o USB na borda esquerda (para gravar com a placa montada) e o IPEX da antena voltado para o centro; barra de expansão J12 logo acima da J3. Embaixo do Heltec só componentes baixos (R4, R5, C6). Nenhum jumper passa embaixo do Heltec nem do módulo ADS |
+| Embaixo do Heltec | D3/C7 (5 V do Heltec) e soquete do ADS1115 (J13). Divisores e grampos das AIs logo abaixo do módulo; o monitor do 24 V (R2, R3, C5) à direita dele |
+| Canto inferior esquerdo | Alimentação: borne 24 V (J1), 24 V AUX (J2), PTC, 1N5822, TVS, regulador, LED verde |
+| Baixo, no centro | Borne das AIs (J8) |
+| Alto, à direita | 4 entradas digitais em linhas (lógica à esquerda do PC817, campo à direita) e os bornes J5/J4 na borda direita. O GND da lógica chega por uma trilha vertical entre os pinos 3/4 dos PC817 e a barreira |
+| Baixo, à direita | 2 relés com BC337, LEDs e jumpers de modo; bornes J6/J7 na borda direita |
+
+Trilhas: 0,8 mm nos sinais e GND, 1,0 mm em 24 V, VIN, 5 V e nos contatos dos relés (a corrente máxima é
+~0,75 A pelo PTC). A região de campo das DIs (x ≥ 84 mm, y ≤ 42 mm) só tem redes de campo.
+
+Mudanças no esquemático para a placa caseira: BC337 com footprint `TO-92_Inline_Wide` (passo 2,54 mm),
+J12 na ordem da barra J3, fase 2 fora da placa e pull-ups R21–R24 fora da placa (o firmware usa o
+pull-up interno).
+
+### Jumpers (fios por cima da placa)
+
+| # | Rede | De (x, y mm) | Até (x, y mm) | Comprimento |
+| --- | --- | --- | --- | --- |
+| 1 | GND | 51,9; 38,9 | 55,9; 34,9 | 6 mm |
+| 2 | DO1_CTL | 73,2; 43,9 | 73,2; 62,7 | 19 mm |
+| 3 | +24V | 65,2; 47,4 | 67,9; 44,7 | 4 mm |
+| 4 | VMON_24V | 59,9; 47,7 | 62,9; 50,7 | 4 mm |
+| 5 | +3V3 | 21,9; 53,9 | 35,4; 61,9 | 21 mm (com 2 dobras) |
+| 6 | DO1_COIL | 76,9; 55,2 | 79,9; 52,2 | 4 mm |
+| 7 | +24V | 31,2; 66,2 | 33,9; 68,9 | 4 mm |
+| 8 | +5V | 85,4; 87,2 | 88,2; 84,4 | 4 mm |
+
+Coordenadas a partir do canto superior esquerdo da placa. Os furos dos jumpers são as vias de 0,8 mm.
+Use fio rígido encapado (cabinho de rede serve); os curtos de 4 mm podem ser perna de resistor cortada.
+Solde os jumpers antes dos componentes que ficam por cima deles (R31 no caso do jumper 2).
+
+**Furos:** só 3 brocas para os componentes (`tools/padronizar_furos.py`): 0,8 mm (resistores,
+capacitores, 1N4148, LEDs, BC337, PC817, vias dos jumpers), 1,0 mm (barras de pinos, Heltec, ADS, PTC,
+regulador, bobina dos relés, 1N5819, zeners, P6KE) e 1,3 mm (bornes, contatos dos relés, 1N5822).
+Fixação: 3,2 mm (M3).
+
+### Arquivos para fabricar (`../fabricacao/rev-a/`)
+
+| Arquivo | Uso |
+| --- | --- |
+| `no-idc-B_Cu-transferencia.pdf` | Trilhas da face de baixo em preto, 1:1 em A4, **sem espelhar**, com os furos no diâmetro real (0,8 / 1,0 / 1,3 / 3,2 mm) em branco. Imprima a laser em papel glossy para a transferência térmica |
+| `no-idc-F_Silk-transferencia.pdf` | Serigrafia da face dos componentes (contornos, referências, pads com furo e os 8 jumpers), **espelhada**, 1:1 em A4. Transfira na face sem cobre depois de furar, alinhando pelos furos |
+| `no-idc-cobre-e-serigrafia-A4-1para1.pdf` | Os dois anteriores lado a lado numa A4 deitada, 1:1, com régua de 100 mm: uma impressão só no papel fotográfico |
+| `no-idc-montagem-e-jumpers.pdf` | Vista de cima: posição dos componentes e dos 8 jumpers (vermelho) |
+| `no-idc.drl` | Furação (Excellon), se for usar CNC. Usa só 4 brocas: 0,8, 1,0, 1,3 e 3,2 mm |
+
+Antes de transferir, imprima em papel comum, confira as medidas com régua (125 × 95 mm) e encaixe o
+Heltec e um borne em cima do papel.
+
+### Ferramentas
+- `tools/gerar_pcb.py` + `tools/posicionamento.py`: geram a placa só com os componentes posicionados.
+- `tools/rotear.py`: roteador automático (face simples + jumpers). Rodar de novo apaga ajustes manuais.
+  A rev A saiu com `FTURN=100`, semente 0, 45 iterações, custo de via 300, crescimento 1,3 (8 jumpers).
+  Ele não põe jumper embaixo do Heltec nem do módulo ADS.
+- `tools/padronizar_furos.py`: deixa os furos em 3 brocas (0,8 / 1,0 / 1,3 mm).
+- `tools/alisar_trilhas.py`: troca os degraus da grade do roteador por retas a 0°, 45° ou 90°, saindo do centro dos pads, com o
+  menor número de quinas e curvas de 90° chanfradas em duas de 45° (sem ângulos quebrados nem
+  cantos agudos), respeitando a isolação.
+  Rodar depois do `rotear.py` e antes do `plano_terra.py`.
+- `tools/ajustar_serigrafia.py`: afasta as referências de pads e contornos.
+- `tools/plano_terra.py`: plano de GND em B.Cu com as áreas sem cobre.
+- Depois de mexer à mão no KiCad, o `.kicad_pcb` passa a ser a fonte.
+
 ## Próximos passos
-1. Victor revisa o esquemático no KiCad 8 e roda o ERC.
-2. Medir o Heltec (distância entre as fileiras e a antena) e escolher o tamanho da placa (até 100×100 mm, que é a faixa mais barata da JLCPCB).
-3. Layout em 2 camadas: plano de GND, trilhas de 24 V e dos contatos de relé com 1 mm ou
-   mais, e pelo menos 3 mm de isolação entre o lado de campo e o lado lógico dos PC817.
-4. Gerar Gerbers e pedir até **05/11/2026**. O frete da China leva 1 a 3 semanas.
-5. Firmware: ler as DIs com `DI_ACTIVE_LEVEL` no `main.cpp` (depois do merge do PR do RadioHead,
-   para não conflitar) e implementar a calibração das AIs.
+1. ~~Revisar o esquemático e rodar o ERC~~ (0 erros, 26/11/2026).
+2. ~~Medir o Heltec~~: fileiras a 22,86 mm (9 × 2,54), placa de 50 × 25,5 mm, pinos 1 do lado do USB.
+3. ~~Rotear a placa~~ (face simples + 8 jumpers, DRC sem erros). Heltec com as barras na ordem do pinout oficial (02/12/2026).
+4. Fazer a PCB caseira e conferir continuidade e curtos (24 V, 5 V, GND) antes de soldar.
+5. Montar e testar por blocos: alimentação, DIs, relés, AIs (calibração de 2 pontos), teste completo.

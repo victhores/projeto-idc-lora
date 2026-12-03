@@ -48,7 +48,9 @@ docker compose up -d            # Mosquitto, Node-RED, PostgreSQL, db-writer
 cd lora-ponte && sudo ./instalar.sh   # serviço modem LoRa <-> MQTT (systemd)
 ```
 
-Dashboard em `http://<pi>:1880/dashboard` (editor em `:1880`). Ver o tráfego:
+Dashboard em `http://<pi>:1880/dashboard` (editor em `:1880`) na rede local, e pela internet em
+**https://raspberrypi.tail2cfa7b.ts.net/dashboard/** (usuário `equipe`, senha com a equipe; editor com
+usuário `admin`). Como foi publicado e como trocar a senha: [guia do Pi, seção 9](docs/gateway-raspberry-pi.md#9-acesso-pela-internet). Ver o tráfego:
 `mosquitto_sub -h <pi> -u <usuario> -P <senha> -t 'idc/#' -v`. Sem placas, o simulador
 (`python -m lora_ponte.simulador`) faz o papel do modem e dos nós.
 

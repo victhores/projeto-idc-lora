@@ -7,12 +7,14 @@
 
 // Evita os pinos já usados na V3: LoRa 8-14, OLED 17/18/21, Vext 36, LED 35, bateria 1/37
 // e os de strapping 0, 3, 45, 46.
-const uint8_t PIN_DI[N_DI] = {47, 48, 33, 34};
-const uint8_t PIN_DO[N_DO] = {4, 5};
+// Placa-base rev A: DIs na barra J3 (de frente para os PC817) e DOs na barra J2 (lado dos reles).
+const uint8_t PIN_DI[N_DI] = {4, 5, 6, 7};
+const uint8_t PIN_DO[N_DO] = {47, 48};
 
 // ---------- ADS1115 (entradas analógicas) ----------
 // Barramento I2C PRÓPRIO (Wire1). O da tela (17/18) não sai nos conectores da V3.
-// GPIO 6 e 7, antes reservados para o ADC interno, agora estão livres.
+// SDA/SCL na barra J2 (GPIO 33/34), alinhados com o soquete do ADS na placa-base.
+// O ALERT do ADS não vai ao Heltec (o firmware não usa).
 //
 // Na PCB:
 //  - Alimente o ADS1115 com 3,3 V, NÃO 5 V: os pull-ups do módulo vão para o VDD
@@ -20,8 +22,8 @@ const uint8_t PIN_DO[N_DO] = {4, 5};
 //  - SDA e SCL precisam de pull-up (4,7 kΩ para 3,3 V). Módulos prontos já trazem;
 //    com o chip soldado direto na placa, coloque os resistores.
 //  - Nenhuma entrada AINx pode passar de VDD + 0,3 V (≈ 3,6 V).
-const uint8_t PIN_I2C_SDA  = 41;
-const uint8_t PIN_I2C_SCL  = 42;
+const uint8_t PIN_I2C_SDA  = 33;
+const uint8_t PIN_I2C_SCL  = 34;
 const uint8_t ADS_ENDERECO = 0x48;            // ADDR em GND (0x49 VDD, 0x4A SDA, 0x4B SCL)
 const uint8_t ADS_CANAL[N_AI] = {0, 1};       // AI1 = AIN0, AI2 = AIN1
 
