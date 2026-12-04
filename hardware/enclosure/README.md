@@ -17,7 +17,7 @@ Caixa impressa em 3D para a placa-base do nó, presa em trilho DIN de 35 mm.
 | Arquivo | Conteúdo |
 | --- | --- |
 | `gcode/caixa-no-*-PLA.gcode` | **pronto para imprimir na GTMax3D Core A2v2** (mesa 220 × 220, Marlin, PLA 1,75 mm, bico 0,4) |
-| `gcode/prusaslicer-PLA.ini` | configuração do PrusaSlicer usada para fatiar (para refatiar com outro material) |
+| `gcode/prusaslicer-PLA.ini`, `gcode/prusaslicer-ABS.ini` | configurações do PrusaSlicer usadas para fatiar, em PLA e em ABS |
 | `stl/base.stl`, `stl/tampa.stl`, `stl/clipe_din.stl` | peças já na posição de impressão, sem suporte |
 | `encapsulamento.py` | modelo paramétrico em CadQuery: gera os STL e confere interferências |
 | `extrair_layout.py` | lê o `.kicad_pcb` direto (KiCad 7 a 10, não precisa do KiCad instalado) e grava `layout_placa.json` |
@@ -87,10 +87,32 @@ O tutorial manda aquecer antes de purgar implicitamente (o Cura insere o aquecim
 começo do bloco para a purga não sair com o bico frio. **Imprima o clipe primeiro**: é rápido e testa o encaixe
 no trilho. Leve o G-code ao cartão SD pelo computador e imprima com o professor presente, como pede o tutorial.
 
-O perfil do tutorial é "Cura ABS Qmedia" (camada 0,15 mm, ABS). Estes G-codes são para **PLA** a 0,2 mm; se o
-laboratório usar ABS, abra os STL no Cura com o perfil do professor e fatie lá (os STL já estão na posição certa,
-sem suporte).
+O perfil do tutorial é "Cura ABS Qmedia" (camada 0,15 mm). Há G-codes em **PLA** e em **ABS** (abaixo), ambos a
+0,2 mm; também dá para abrir os STL no Cura com o perfil do professor (já estão na posição certa, sem suporte).
 Para PETG (aguenta mais calor no painel), abra os STL no slicer da impressora com o perfil de PETG dela.
+
+### Em ABS
+
+Arquivos `gcode/caixa-no-*-ABS.gcode`, fatiados com `gcode/prusaslicer-ABS.ini` (mesmo start/end G-code do professor,
+camada 0,2 mm, 15 % giroide, 3 perímetros):
+
+| Peça | Tempo estimado | Filamento |
+| --- | --- | --- |
+| `caixa-no-clipe_din-ABS.gcode` | 28 min | ~4 g |
+| `caixa-no-tampa-ABS.gcode` | 3 h 32 min | ~30 g |
+| `caixa-no-base-ABS.gcode` | 6 h 42 min | ~60 g |
+
+| Parâmetro | ABS |
+| --- | --- |
+| Bico | 245 °C na 1ª camada, 240 °C depois |
+| Mesa | 100 °C |
+| Ventoinha | desligada; 15 % só em camadas muito rápidas e 40 % nas pontes (janelas dos bornes), nunca nas 3 primeiras camadas |
+| Aderência | brim de 8 mm na base, 5 mm na tampa, 3 mm no clipe; saia de 3 camadas a 6 mm |
+| Velocidade | 1ª camada 15 mm/s, perímetro externo 25 mm/s (o resto igual ao PLA) |
+
+O ABS empena e trinca com corrente de ar: imprima com a impressora fechada ou longe de ventilador/ar-condicionado,
+com a mesa limpa (álcool isopropílico) e espere a mesa esfriar antes de tirar a base. Ventile a sala (o ABS solta
+cheiro e vapores). As versões rápidas (0,28/0,32 mm) existem só em PLA.
 
 ## Montagem
 
