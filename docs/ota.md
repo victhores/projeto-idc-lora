@@ -73,6 +73,15 @@ processo em condição segura.
    download e o reinício (pode aparecer *offline* por alguns segundos). A tela do nó mostra o
    progresso em %.
 
+## Pelo painel (Node-RED)
+
+Página **Firmware (OTA)** do dashboard (`/dashboard/ota`): mostra a versão de cada nó, deixa escolher
+o nó e um `.bin` da pasta do Pi e pede a atualização com o botão *Atualizar firmware* (publica o mesmo
+`node/<id>/ota` do passo 4). O andamento aparece na tabela e num aviso quando termina. Usa o broker do
+*Ao vivo* (usuário e senha digitados uma vez no editor). A lista de firmwares é publicada pelo
+lora-ponte quando ele conecta no MQTT: depois de copiar um `.bin` novo para a pasta, rode
+`sudo systemctl restart lora-ponte`.
+
 ## Tópicos MQTT
 
 | Tópico | Sentido | Payload |
