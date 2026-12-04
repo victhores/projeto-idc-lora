@@ -5,6 +5,7 @@
 - Descarta duplicados, conta pacotes perdidos e detecta nó offline (~33 s).
 - Fila de comandos de DO: no máximo 1 pendente por nó, 3 tentativas, confirmação pelo
   ``dout`` de qualquer STATUS do nó.
+- OTA: manda a ordem (MSG_OTA) e acompanha o nó pelo MSG_INFO até ele voltar na versão nova.
 
 Esta classe não sabe nada de serial nem de MQTT: recebe duas funções, ``publicar`` e
 ``transmitir``. Isso deixa os testes simples (tests/test_rede.py).
@@ -26,6 +27,12 @@ log = logging.getLogger(__name__)
 CMD_TENTATIVAS = 3
 CMD_TIMEOUT_S = 1.5        # + até 0,5 s aleatório entre tentativas
 DIAG_PERIODO_S = 60.0
+
+OTA_TENTATIVAS = 4         # envios do MSG_OTA até o nó responder INFO_OTA_ACEITA
+OTA_INTERVALO_S = 4.0
+# Prazo total da OTA: download (até 3 min) + boot + o nó repetindo o INFO_OTA_NOVA.
+OTA_PRAZO_S = 6 * 60.0
+INFO_DUPLICADO_S = 120.0   # mesmo seq de INFO dentro disso = repetição (só confirma)
 
 Publicar = Callable[[str, dict, bool], None]   # (subtópico, payload, retido)
 Transmitir = Callable[[bytes], None]
@@ -51,6 +58,8 @@ class InfoNo:
     duplicados: int = 0
     rssi: int = 0
     snr: int = 0
+    fw: Optional[str] = None
+    ultimo_info: Optional[tuple] = None   # (seq, quando) do último INFO publicado
 
 
 @dataclass
@@ -62,6 +71,19 @@ class CmdPendente:
     tentativas: int = 0
     enviado: float = 0.0
     espera: float = 0.0
+
+
+@dataclass
+class OtaPendente:
+    node: int
+    sha256: bytes
+    tamanho: int
+    arquivo: str
+    inicio: float
+    ids: List[object] = field(default_factory=list)
+    estado: str = "enviando"       # enviando -> baixando -> (fim)
+    tentativas: int = 0
+    enviado: float = 0.0
 
 
 class Rede:
@@ -76,6 +98,8 @@ class Rede:
         self.offline_s = offline_s
         self.nos: Dict[int, InfoNo] = {}
         self.cmds: Dict[int, CmdPendente] = {}
+        self.otas: Dict[int, OtaPendente] = {}
+        self._seq_ota = 0
         self._seq_cmd = 0
         self._ultimo_diag = relogio()
         self.descartados = 0
@@ -84,6 +108,9 @@ class Rede:
     # ------------------------------------------------------------------ recepção
     def quadro_recebido(self, dados: bytes, rssi: int, snr: int) -> None:
         tipo = p.tipo_de(dados)
+        if tipo == p.MSG_INFO:
+            self._info_recebido(dados, rssi, snr)
+            return
         if tipo != p.MSG_STATUS:
             # COMANDO/ACK de outro gateway na mesma rede, ou tipo novo que esta versão não
             # conhece. Não é erro: só não é para nós.
@@ -149,8 +176,10 @@ class Rede:
 
     def _publicar_status(self, n: InfoNo) -> None:
         log.info("node %s %s", id_topico(n.id), "online" if n.online else "offline")
-        self._publicar(f"node/{id_topico(n.id)}/status",
-                       {"online": n.online, "ts": agora_iso()}, True)
+        payload = {"online": n.online, "ts": agora_iso()}
+        if n.fw:
+            payload["fw"] = n.fw      # versão do firmware (requisito V12: OTA aparece no status)
+        self._publicar(f"node/{id_topico(n.id)}/status", payload, True)
 
     def no_retido(self, node: int, online: bool) -> None:
         """Nó que o broker lembra (status retido) mas que esta execução ainda não ouviu.
@@ -211,6 +240,101 @@ class Rede:
                 "id": cmd_id, "resultado": resultado, "tentativas": c.tentativas,
                 "ts": agora_iso()}, False)
 
+    # ------------------------------------------------------------------ INFO e OTA
+    def _info_recebido(self, dados: bytes, rssi: int, snr: int) -> None:
+        try:
+            info = p.decodificar_info(dados)
+        except p.PacoteInvalido as e:
+            self.descartados += 1
+            log.warning("INFO descartado: %s (%s)", e, dados.hex())
+            return
+        # Confirma sempre (o nó repete até receber), mesmo que seja repetição.
+        self._transmitir(p.montar_ack(info.node, info.seq, p.MSG_ACK_INFO))
+
+        agora = self._relogio()
+        n = self.nos.get(info.node)
+        if n is None:
+            n = self.nos[info.node] = InfoNo(info.node)
+        n.visto = agora               # INFO também mostra que o nó está vivo
+        n.rssi, n.snr = rssi, snr
+        if n.ultimo_info and n.ultimo_info[0] == info.seq and \
+                agora - n.ultimo_info[1] < INFO_DUPLICADO_S:
+            return
+        n.ultimo_info = (info.seq, agora)
+        fw_mudou = n.fw != info.fw
+        n.fw = info.fw
+        if fw_mudou and n.online:
+            self._publicar_status(n)  # status retido passa a mostrar a versão (nova)
+
+        no = id_topico(info.node)
+        log.info("node %s INFO %s fw=%s%s", no, info.nome_evento, info.fw,
+                 f" erro={info.nome_erro}" if info.evento == p.INFO_OTA_ERRO else "")
+        self._publicar(f"node/{no}/info", {
+            "node": no, "fw": info.fw, "evento": info.nome_evento,
+            "erro": info.nome_erro if info.evento == p.INFO_OTA_ERRO else None,
+            "ota_sha": info.sha.hex() if any(info.sha) else None,
+            "rssi": rssi, "snr": snr, "ts": agora_iso()}, True)
+        self._ota_andamento(info)
+
+    def _ota_andamento(self, info: p.Info) -> None:
+        o = self.otas.get(info.node)
+        if o is not None and info.sha != o.sha256[:4]:
+            o = None                  # INFO de outra OTA (ex.: anterior a esta)
+        ev = info.evento
+        if ev == p.INFO_OTA_ACEITA:
+            if o and o.estado == "enviando":
+                o.estado = "baixando"
+                self._publicar_ota(o, "baixando")
+        elif ev == p.INFO_OTA_ERRO:
+            if o:
+                self._fim_ota(o, "erro", erro=info.nome_erro)
+        elif ev == p.INFO_OTA_NOVA:
+            if o:
+                self._fim_ota(o, "concluida", fw=info.fw)
+        elif ev == p.INFO_OTA_VOLTOU:
+            if o:
+                self._fim_ota(o, "voltou", fw=info.fw)
+            else:                     # voltou depois do prazo: avisa mesmo assim
+                self._publicar(f"node/{id_topico(info.node)}/ota/estado", {
+                    "id": None, "estado": "voltou", "fw": info.fw,
+                    "sha256": info.sha.hex(), "ts": agora_iso()}, True)
+
+    def ota(self, node: int, sha256: bytes, tamanho: int, arquivo: str,
+            ota_id: object = None) -> None:
+        """Manda o nó baixar a imagem (já liberada no servidor HTTP do Pi)."""
+        o = self.otas.get(node)
+        if o and o.estado == "baixando":
+            self._publicar(f"node/{id_topico(node)}/ota/estado", {
+                "id": ota_id, "estado": "recusada", "erro": "outra OTA em andamento",
+                "arquivo": arquivo, "ts": agora_iso()}, False)
+            return
+        if node not in self.nos:
+            log.warning("OTA para node %s, que ainda não foi ouvido", id_topico(node))
+        o = self.otas[node] = OtaPendente(node, sha256, tamanho, arquivo, self._relogio())
+        if ota_id is not None:
+            o.ids.append(ota_id)
+        self._publicar_ota(o, "enviando")
+        self._enviar_ota(o)
+
+    def _enviar_ota(self, o: OtaPendente) -> None:
+        self._transmitir(p.montar_ota(o.node, self._seq_ota, o.tamanho, o.sha256))
+        self._seq_ota = (self._seq_ota + 1) & 0xFFFF
+        o.tentativas += 1
+        o.enviado = self._relogio()
+        log.info("OTA -> node %s %s (%d bytes, tentativa %d/%d)", id_topico(o.node),
+                 o.arquivo, o.tamanho, o.tentativas, OTA_TENTATIVAS)
+
+    def _publicar_ota(self, o: OtaPendente, estado: str, **extra) -> None:
+        self._publicar(f"node/{id_topico(o.node)}/ota/estado", {
+            "id": o.ids[-1] if o.ids else None, "estado": estado, "arquivo": o.arquivo,
+            "sha256": o.sha256.hex(), "tamanho": o.tamanho, "tentativas": o.tentativas,
+            **extra, "ts": agora_iso()}, True)
+
+    def _fim_ota(self, o: OtaPendente, estado: str, **extra) -> None:
+        del self.otas[o.node]
+        log.info("OTA node %s: %s %s", id_topico(o.node), estado, extra or "")
+        self._publicar_ota(o, estado, **extra)
+
     # ------------------------------------------------------------------ tempo
     def tick(self) -> None:
         """Chamar várias vezes por segundo."""
@@ -222,6 +346,17 @@ class Rede:
                 self._fim_comando(c, "falhou")
             else:
                 self._enviar_comando(c)
+
+        for o in list(self.otas.values()):
+            if agora - o.inicio > OTA_PRAZO_S:
+                # Sem ACEITA: o nó não ouviu (ou o aviso se perdeu e ele também não voltou).
+                self._fim_ota(o, "sem_resposta" if o.estado == "enviando"
+                              else "sem_confirmacao")
+            elif o.estado == "enviando" and o.tentativas < OTA_TENTATIVAS and \
+                    agora - o.enviado >= OTA_INTERVALO_S:
+                self._enviar_ota(o)
+            # Esgotadas as tentativas, continua esperando: o INFO_OTA_ACEITA pode ter se
+            # perdido e o nó estar baixando. O INFO_OTA_NOVA do boot fecha a OTA.
 
         for n in self.nos.values():
             if n.online and agora - n.visto > self.offline_s:

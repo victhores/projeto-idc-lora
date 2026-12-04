@@ -19,6 +19,9 @@ id lora-ponte >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/
 getent group gpio >/dev/null || groupadd --system gpio
 usermod -aG dialout,gpio lora-ponte
 
+echo "== pasta dos firmwares para OTA (/var/lib/lora-ponte/firmware)"
+install -d -m 775 -o lora-ponte -g lora-ponte /var/lib/lora-ponte /var/lib/lora-ponte/firmware
+
 echo "== código em $DESTINO"
 mkdir -p "$DESTINO"
 rm -rf "$DESTINO/lora_ponte"

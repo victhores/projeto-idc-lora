@@ -27,6 +27,12 @@ sobre todos os bytes anteriores.
 | STATUS | nó → gw | 16 | motivo (1) · DI bits (1) · DO bits reais (1) · AI mV u16 × 2 · CRC |
 | COMANDO | gw → nó | 11 | máscara (1) · valor (1) · CRC |
 | ACK | gw → nó | 9 | só o cabeçalho + CRC |
+| OTA (4) | gw → nó | 45 | tamanho do .bin u32 · SHA-256 (32) · CRC |
+| INFO (5) | nó → gw | 18 | evento (1) · erro (1) · versão fw (3) · início do SHA-256 da OTA (4) · CRC |
+| ACK_INFO (6) | gw → nó | 9 | como o ACK; `seq` = seq do INFO |
+
+OTA, INFO e ACK_INFO são da atualização remota do firmware: ver [`ota.md`](ota.md). O INFO tem
+contador `seq` próprio (não abre buracos no seq do STATUS) e é repetido até o ACK_INFO.
 
 - **Motivo do STATUS:** 0 = periódico, 1 = mudança de DI, 2 = mudança de AI, 3 = resposta a comando, 4 = boot.
 - **DI:** bit 0 = DI1. 1 = entrada ligada (24 V no borne).

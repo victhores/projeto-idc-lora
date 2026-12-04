@@ -2,6 +2,7 @@
 //  NÓ DE CAMPO: lê 4 DIs e 2 AIs, aciona 2 DOs, conversa com o gateway via LoRa.
 //  A tela OLED mostra o estado local e o último TX/RX para depuração.
 //  STATUS de mudança de DI é repetido até o gateway confirmar (MSG_ACK).
+//  OTA: o gateway manda MSG_OTA pelo LoRa e o nó baixa a imagem por Wi-Fi (lib/ota).
 // ============================================================================
 #include <Arduino.h>
 #include <esp_system.h>
@@ -9,7 +10,14 @@
 #include <pinos.h>
 #include <radio.h>
 #include <tela.h>
+#include <ota_no.h>
 #include "analogicas.h"
+
+// Versão deste firmware. Vai no MSG_INFO a cada boot: suba a cada imagem gravada por OTA,
+// para o painel mostrar qual versão cada nó está rodando.
+#define FW_MAJOR 1
+#define FW_MINOR 1
+#define FW_PATCH 0
 
 // ---------- Configuração ----------
 // HEARTBEAT_MS e HEARTBEAT_JITTER ficam em protocolo.h (o gateway também usa).
@@ -17,6 +25,7 @@ const uint32_t BOOT_ATRASO_MAX   = 3000;   // espalha o BOOT de nós ligados jun
 const uint32_t INTERVALO_MIN_MS  = 300;    // nunca transmite eventos mais rápido que isso
 const uint16_t BANDA_MORTA_MV    = 200;    // 2% de 10 000 mV (AI em mV do campo)
 const uint32_t DEBOUNCE_MS       = 30;
+const uint8_t  INFO_TENTATIVAS   = 6;      // INFO comum: desiste depois disso (gateway antigo)
 
 // ---------- Estado do nó ----------
 uint16_t nodeId;
@@ -41,7 +50,23 @@ uint32_t esperaAckMs = 0;         // espera atual (dobra a cada tentativa)
 uint32_t prazoAckMs = 0;          // millis() em que vale repetir
 uint16_t ackRecebido = 0;
 bool     temAck = false;
+uint16_t ultimoSeqDi = 0;         // último STATUS desta mudança de DI
 uint32_t totalRepeticoes = 0;
+
+// MSG_INFO (versão do firmware e andamento da OTA). Tem contador próprio, para não abrir
+// buracos no seq do STATUS (o gateway contaria como perdidos), e é repetido até o
+// MSG_ACK_INFO. As repetições levam o mesmo seq: é a mesma mensagem.
+PacoteInfo infoMsg;
+bool     infoPendente = false;
+uint8_t  infoTentativas = 0;
+uint32_t infoEsperaMs = 0, infoPrazoMs = 0;
+uint16_t seqInfo = 0;
+uint16_t ackInfoRecebido = 0;
+bool     temAckInfo = false;
+
+// Ordem de OTA recebida: o callback copia e o loop() trata.
+PacoteOta otaRecebida;
+bool temOta = false;
 
 // Só para a tela
 uint8_t  diAtual = 0;
@@ -172,6 +197,7 @@ void enviarStatus(Motivo motivo, uint8_t di, const uint16_t ai_mv[N_AI]) {
       seqAckPrimeiro = p.cab.seq;
       esperaAckMs = ACK_ESPERA_MS;
     }
+    ultimoSeqDi = p.cab.seq;
     prazoAckMs = millis() + esperaAckMs + random(esperaAckMs / 4);  // espera irregular
   }
 
@@ -190,12 +216,25 @@ void enviarStatus(Motivo motivo, uint8_t di, const uint16_t ai_mv[N_AI]) {
 
 void aoReceber(const uint8_t *dados, uint16_t tamanho, int16_t rssi, int8_t snr) {
   // O nó também escuta os STATUS dos outros nós; por isso o filtro rigoroso.
-  if (tamanho == sizeof(PacoteAck)) {
+  if (tamanho == sizeof(PacoteAck)) {    // ACK de STATUS ou de INFO (mesmo formato)
     PacoteAck a;
     memcpy(&a, dados, sizeof(a));
-    if (!cabecalhoValido(a.cab, MSG_ACK) || a.cab.nodeId != nodeId || !crcValido(a)) return;
-    ackRecebido = a.cab.seq;
-    temAck = true;
+    if (a.cab.nodeId != nodeId || !crcValido(a)) return;
+    if (cabecalhoValido(a.cab, MSG_ACK)) {
+      ackRecebido = a.cab.seq;
+      temAck = true;
+    } else if (cabecalhoValido(a.cab, MSG_ACK_INFO)) {
+      ackInfoRecebido = a.cab.seq;
+      temAckInfo = true;
+    }
+    return;
+  }
+  if (tamanho == sizeof(PacoteOta)) {
+    PacoteOta o;
+    memcpy(&o, dados, sizeof(o));
+    if (!cabecalhoValido(o.cab, MSG_OTA) || o.cab.nodeId != nodeId || !crcValido(o)) return;
+    otaRecebida = o;
+    temOta = true;
     return;
   }
   if (tamanho != sizeof(PacoteComando)) return;
@@ -210,6 +249,104 @@ void aoReceber(const uint8_t *dados, uint16_t tamanho, int16_t rssi, int8_t snr)
   temComando = true;
   rssiCmd = rssi;
   snrCmd = snr;
+}
+
+// ---------- MSG_INFO ----------
+void prepararInfo(EventoInfo evento, ErroOta erro, const uint8_t sha4[4]) {
+  infoMsg = {};
+  infoMsg.cab.netId  = NET_ID;
+  infoMsg.cab.versao = PROTO_VERSAO;
+  infoMsg.cab.tipo   = MSG_INFO;
+  infoMsg.cab.nodeId = nodeId;
+  infoMsg.cab.seq    = seqInfo++;
+  infoMsg.evento     = evento;
+  infoMsg.erro       = erro;
+  infoMsg.fw[0] = FW_MAJOR; infoMsg.fw[1] = FW_MINOR; infoMsg.fw[2] = FW_PATCH;
+  if (sha4) memcpy(infoMsg.sha, sha4, 4);
+  selarPacote(infoMsg);
+  infoPendente = true;
+  infoTentativas = 0;
+  infoEsperaMs = ACK_ESPERA_MS;
+  infoPrazoMs = millis();
+}
+
+// Envia (ou repete) o INFO pendente quando chega a hora. true se transmitiu.
+bool enviarInfoSeHora() {
+  if (!infoPendente || (int32_t)(millis() - infoPrazoMs) < 0) return false;
+  if (millis() - ultimoEnvioMs < INTERVALO_MIN_MS) return false;
+  if (!radioEnviar(&infoMsg, sizeof(infoMsg))) return false;
+  infoTentativas++;
+  Serial.printf("TX INFO seq=%u evento=%u erro=%s fw=%u.%u.%u (tentativa %u)\n",
+                infoMsg.cab.seq, infoMsg.evento, otaNomeErro(infoMsg.erro),
+                FW_MAJOR, FW_MINOR, FW_PATCH, infoTentativas);
+  // A imagem nova insiste até o fim do prazo de confirmação; os outros desistem.
+  if (infoMsg.evento != INFO_OTA_NOVA && infoTentativas >= INFO_TENTATIVAS) {
+    infoPendente = false;
+    return true;
+  }
+  infoPrazoMs = millis() + infoEsperaMs + random(infoEsperaMs / 4);
+  infoEsperaMs *= 2;
+  if (infoEsperaMs > ACK_ESPERA_MAX_MS) infoEsperaMs = ACK_ESPERA_MAX_MS;
+  return true;
+}
+
+// ---------- OTA ----------
+void mostrarProgressoOta(uint8_t pct) {
+  telaLimpar();
+  telaLinha(0, "NO %04X  OTA", nodeId);
+  telaLinha(1, "baixando por Wi-Fi");
+  telaLinha(2, "%u %%", pct);
+  telaMostrar();
+  if (pct % 10 == 0) Serial.printf("OTA: %u%%\n", pct);
+}
+
+// Espera o rádio terminar a transmissão atual (no máximo 'ms').
+void esperarRadio(uint32_t ms) {
+  uint32_t t0 = millis();
+  while (radioOcupado() && millis() - t0 < ms) {
+    radioProcessar();
+    feedLoopWDT();
+    delay(1);
+  }
+}
+
+void executarOta() {
+  const PacoteOta &o = otaRecebida;
+  // Repetição da ordem que gerou a imagem que já está rodando: nada a fazer.
+  if (otaEhImagemPendente(o.sha256)) return;
+  if (otaPendente()) {              // não empilha OTA sobre imagem ainda não confirmada
+    prepararInfo(INFO_OTA_ERRO, OTA_ERRO_OCUPADO, o.sha256);
+    return;
+  }
+  Serial.printf("OTA pedida: %lu bytes, sha %02x%02x%02x%02x...\n", (unsigned long)o.tamanho,
+                o.sha256[0], o.sha256[1], o.sha256[2], o.sha256[3]);
+
+  // Avisa que aceitou (uma vez só: se perder, o gateway repete a ordem e vê o resultado
+  // pelo INFO do próximo boot) e espera a transmissão sair antes de ligar o Wi-Fi.
+  PacoteInfo salvo = infoMsg;
+  bool salvoPendente = infoPendente;
+  prepararInfo(INFO_OTA_ACEITA, OTA_OK, o.sha256);
+  infoPendente = false;
+  esperarRadio(1000);
+  radioEnviar(&infoMsg, sizeof(infoMsg));
+  esperarRadio(1000);
+  infoMsg = salvo;
+  infoPendente = salvoPendente;
+
+  ErroOta erro = otaBaixar(o, mostrarProgressoOta);
+  if (erro == OTA_OK) {
+    telaLimpar();
+    telaLinha(0, "NO %04X  OTA", nodeId);
+    telaLinha(1, "ok, reiniciando...");
+    telaMostrar();
+    Serial.println("OTA concluida: reiniciando na imagem nova");
+    Serial.flush();
+    delay(300);
+    ESP.restart();
+  }
+  Serial.printf("OTA falhou: %s (segue na versao atual)\n", otaNomeErro(erro));
+  prepararInfo(INFO_OTA_ERRO, erro, o.sha256);
+  ultimoEnvioMs = millis() - HEARTBEAT_MS;   // manda um STATUS logo: o gateway viu o nó sumir
 }
 
 const char *motivoCurto(uint8_t m) {
@@ -228,7 +365,8 @@ void desenharTela() {
   uint32_t seg = (millis() - ultimoEnvioMs) / 1000;
 
   telaLimpar();
-  telaLinha(0, "NO %04X   %s", nodeId, radioOcupado() ? "TX..." : "RX");
+  telaLinha(0, "NO %04X v%u.%u.%u %s%s", nodeId, FW_MAJOR, FW_MINOR, FW_PATCH,
+            radioOcupado() ? "TX" : "RX", otaPendente() ? " OTA?" : "");
   telaLinha(1, "DI %s   DO %s", telaBits(diAtual, N_DI, bDI), telaBits(estadoDO, N_DO, bDO));
   char a0[8], a1[8];
   telaLinha(2, "AI %s / %s mV", textoAi(aiAtual[0], a0), textoAi(aiAtual[1], a1));
@@ -247,9 +385,15 @@ void setup() {
   Serial.printf("\nMotivo do reset: %d%s\n", (int)esp_reset_reason(),
                 esp_reset_reason() == ESP_RST_TASK_WDT ? " (watchdog)" : "");
 
+  Serial.printf("Firmware v%u.%u.%u\n", FW_MAJOR, FW_MINOR, FW_PATCH);
+  // Imagem nova de OTA que já travou demais volta para a anterior aqui (reinicia).
+  otaInicioBoot();
+
   // Bytes únicos do MAC ficam nos bits 32..47 (os baixos são o prefixo do fabricante).
   nodeId = (uint16_t)(ESP.getEfuseMac() >> 32);
   randomSeed(nodeId);
+  // Contador do INFO começa sorteado: o gateway não confunde o INFO deste boot com o do boot anterior.
+  seqInfo = (uint16_t)esp_random();
 
   for (uint8_t i = 0; i < N_DI; i++) pinMode(PIN_DI[i], INPUT_PULLUP);
   for (uint8_t i = 0; i < N_DO; i++) { pinMode(PIN_DO[i], OUTPUT); digitalWrite(PIN_DO[i], LOW); }
@@ -275,6 +419,11 @@ void setup() {
   analogicasLer(aiAtual);
   enviarStatus(MOT_BOOT, diAtual, aiAtual);  // avisa o gateway que (re)ligou
 
+  // Versão do firmware e, se for o caso, o resultado da OTA (sai no loop, logo depois do BOOT).
+  uint8_t sha4[4];
+  EventoInfo ev = otaEventoDoBoot(sha4);
+  prepararInfo(ev, OTA_OK, sha4);
+
   // Watchdog (RNF09): se o loop() travar por mais de ~5 s, a placa reinicia sozinha.
   // O Arduino alimenta o watchdog a cada volta do loop(); por isso nada ali pode bloquear.
   enableLoopWDT();
@@ -288,11 +437,21 @@ void loop() {
     temAck = false;
     // Vale o ACK de qualquer STATUS desta mudança de DI (do 1º ao último enviado).
     if (esperandoAck &&
-        (uint16_t)(ackRecebido - seqAckPrimeiro) <= (uint16_t)(ultimoSeqTx - seqAckPrimeiro)) {
+        (uint16_t)(ackRecebido - seqAckPrimeiro) <= (uint16_t)(ultimoSeqDi - seqAckPrimeiro)) {
       esperandoAck = false;
       Serial.printf("ACK seq=%u\n", ackRecebido);
     }
   }
+  if (temAckInfo) {
+    temAckInfo = false;
+    if (infoPendente && ackInfoRecebido == infoMsg.cab.seq) {
+      infoPendente = false;
+      Serial.printf("ACK INFO seq=%u\n", ackInfoRecebido);
+      if (infoMsg.evento == INFO_OTA_NOVA) otaConfirmar();   // o gateway viu a imagem nova
+    }
+  }
+  // Imagem nova que não conseguiu falar com o gateway no prazo: volta para a anterior.
+  if (otaTempoEsgotado()) otaVoltar();
   if (radioOcupado()) return;
 
   diAtual = lerEntradasDigitais();
@@ -307,7 +466,16 @@ void loop() {
     enviarStatus(MOT_RESPOSTA_CMD, diAtual, aiAtual);
     return;
   }
+  if (temOta) {
+    temOta = false;
+    executarOta();
+    return;
+  }
 
   Motivo motivo;
-  if (deveTransmitir(diAtual, aiAtual, motivo)) enviarStatus(motivo, diAtual, aiAtual);
+  if (deveTransmitir(diAtual, aiAtual, motivo)) {
+    enviarStatus(motivo, diAtual, aiAtual);
+    return;
+  }
+  enviarInfoSeHora();
 }

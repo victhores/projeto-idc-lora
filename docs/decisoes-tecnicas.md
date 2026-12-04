@@ -220,6 +220,6 @@ tem rádio LoRa). Ficou assim:
 | Calibração das AI (`AI_FATOR` em `pinos.h`) | Fator teórico 3,2; calibrar com 10,000 V no borne | Victor |
 | Monitor do 24 V (AIN2) | Não lido | Victor |
 | Diagnóstico (RF17) | `lora-ponte` publica perdidos, duplicados, `cmd/ack falhou` e saúde do enlace; falta erro de ADC e motivo do reset do nó | Victor |
-| OTA (bônus) | Para depois | Victor |
+| OTA (bônus) | Implementada: ordem por LoRa, download por Wi-Fi do Pi ([`ota.md`](ota.md)); falta validar na bancada (V12) | Victor |
 | Telas finais do dashboard | Exemplo com 3 páginas lendo o banco em `cloud/node-red/flows.json` ([guia](guia-dashboard.md)) | Bruno |
 | Banco com dados reais do `lora-ponte` (teste V11, 1 h) | Testado com o simulador do `lora-ponte`; falta bancada | Lucas |

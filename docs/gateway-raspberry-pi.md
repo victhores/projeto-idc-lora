@@ -290,7 +290,8 @@ expor, **ligue a senha do Node-RED** (seção 9.3).
 | Editor de flows | https://raspberrypi.tail2cfa7b.ts.net/ | `admin` | com a equipe (não fica no git) |
 
 Funciona em qualquer navegador, inclusive no celular, sem instalar nada. Só a porta 1880 (Node-RED)
-passa pelo túnel; MQTT (1883) e PostgreSQL (5432) continuam fechados para a internet.
+passa pelo túnel; MQTT (1883), PostgreSQL (5432) e o servidor de firmware da OTA (8070) continuam
+fechados para a internet.
 
 ### 9.1 Tailscale Funnel (recomendado: grátis e sem domínio)
 
@@ -356,7 +357,8 @@ com espaço e símbolos: sem senha, `/dashboard` e `/flows` respondem 401; com a
   junto e o Node-RED volta a ficar aberto. Rode o bloco de novo.
 - Conferir de fora: `curl -s -o /dev/null -w '%{http_code}\n' https://<endereço>/flows` deve dar `401`.
 
-Não exponha a porta 1883 (MQTT) nem a 5432 (PostgreSQL) na internet; só o Node-RED passa pelo túnel.
+Não exponha a porta 1883 (MQTT), a 5432 (PostgreSQL) nem a 8070 (firmware da OTA) na internet; só o
+Node-RED passa pelo túnel.
 
 ## 10. Desenvolver sem placas (simulador)
 
