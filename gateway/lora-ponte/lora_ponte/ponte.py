@@ -214,6 +214,10 @@ class Ponte:
             if not retido:              # um envio retido no broker não é gravado de novo
                 self._receber_firmware(partes[3], payload)
             return
+        if partes[:3] == ["gateway", "ota", "apagar"] and len(partes) == 4:
+            if not retido:              # nem um pedido de apagar retido é repetido
+                self._apagar_firmware(partes[3])
+            return
         if len(partes) < 3 or partes[0] != "node":
             return
         try:
@@ -295,6 +299,30 @@ class Ponte:
                      img.tamanho, img.sha_hex[:16])
             resultado.update(ok=True, sha256=img.sha_hex)
         self._publicar("gateway/ota/recebido", resultado, False)
+        self._publicar_firmwares()
+
+    def _apagar_firmware(self, arquivo: str) -> None:
+        """gateway/ota/apagar/<arquivo>: apaga da pasta da OTA (gerenciamento pelo painel).
+
+        Recusa um arquivo que está numa OTA em andamento. O resultado vai em gateway/ota/apagado
+        (fora de apagar/+) e a lista de firmwares é republicada.
+        """
+        resultado = {"arquivo": arquivo, "ts": agora_iso()}
+        try:
+            if self.firmwares is None:
+                raise ErroFirmware("OTA desligada neste gateway (OTA_HTTP_PORTA=0)")
+            em_uso = [o for o in self.rede.otas.values() if o.arquivo == arquivo]
+            if em_uso:
+                raise ErroFirmware(f"{arquivo} está numa OTA em andamento (nó "
+                                   f"{em_uso[0].node:04X}); espere terminar")
+            self.firmwares.apagar(arquivo)
+        except ErroFirmware as e:
+            log.warning("firmware %s não apagado: %s", arquivo, e)
+            resultado.update(ok=False, erro=str(e))
+        else:
+            log.info("firmware %s apagado pelo painel", arquivo)
+            resultado.update(ok=True)
+        self._publicar("gateway/ota/apagado", resultado, False)
         self._publicar_firmwares()
 
     def _publicar_firmwares(self) -> None:

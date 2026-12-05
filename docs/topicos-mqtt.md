@@ -21,6 +21,8 @@ Node-RED, o db-writer (que grava no banco) e qualquer outro cliente só precisam
 | `idc/<gw>/node/<id>/ota/estado` | Pi → clientes | sim | Andamento da OTA |
 | `idc/<gw>/gateway/ota/firmwares` | Pi → clientes | sim | Arquivos `.bin` disponíveis em `OTA_DIR` |
 | `idc/<gw>/gateway/ota/enviar/<arquivo>` | painel → Pi | não | O próprio `firmware.bin` (bytes); o Pi confere e grava em `OTA_DIR` |
+| `idc/<gw>/gateway/ota/apagar/<arquivo>` | painel → Pi | não | Apaga o `.bin` de `OTA_DIR` (recusa se estiver numa OTA em andamento) |
+| `idc/<gw>/gateway/ota/apagado` | Pi → clientes | não | Resultado: `{"arquivo", "ok", "erro"?, "ts"}` |
 | `idc/<gw>/gateway/ota/recebido` | Pi → clientes | não | Resultado do envio: `{"arquivo", "ok", "tamanho", "sha256"?, "erro"?, "ts"}` |
 | `idc/<gw>/gateway/status` | Pi → clientes | sim | `{"online": true/false}` do serviço (LWT) |
 | `idc/<gw>/gateway/enlace` | Pi → clientes | sim | Saúde do enlace com o modem LoRa. `"ok": false` = **alarme** |

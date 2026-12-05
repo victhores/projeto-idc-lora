@@ -112,7 +112,9 @@ Página **Firmware (OTA)** do dashboard (`/dashboard/ota`), sem SSH nem `scp`:
    `POST /ota/enviar` do Node-RED (mesmo login do dashboard), que publica
    `gateway/ota/enviar/<nome>`; o lora-ponte confere de novo, grava em `OTA_DIR` e avisa em
    `gateway/ota/recebido`. Funciona também pelo endereço público.
-3. **Atualizar firmware de um nó:** escolher o nó e o arquivo e clicar em *Atualizar firmware*
+3. **Firmwares no servidor:** lista os `.bin` guardados no Pi (com a pinagem, pelo nome: `-placa` ou
+   `-protoboard`) e apaga o escolhido com *Apagar do servidor*.
+4. **Atualizar firmware de um nó:** escolher o nó e o arquivo e clicar em *Atualizar firmware*
    (publica o mesmo `node/<id>/ota` do passo 4). O andamento aparece na tabela e num aviso.
 
 O envio usa a rota HTTP do Node-RED (limite de 5 MB) porque o componente de arquivo do dashboard
@@ -130,6 +132,8 @@ lista depois de `sudo systemctl restart lora-ponte`.
 | `node/<id>/info` (retido) | Pi → | `{"node", "fw": "1.1.0", "evento", "erro", "ota_sha", "rssi", "snr", "ts"}` (a cada boot do nó) |
 | `gateway/ota/firmwares` (retido) | Pi → | `{"arquivos": [{"arquivo", "tamanho"}], "ts"}` (para montar uma lista no painel) |
 | `gateway/ota/enviar/<arquivo>` | → Pi | os bytes do `firmware.bin`. O Pi confere nome, tamanho e cabeçalho e grava em `OTA_DIR`; não troca um arquivo que já existe com outro conteúdo |
+| `gateway/ota/apagar/<arquivo>` | → Pi | apaga o `.bin` de `OTA_DIR` (recusa se estiver numa OTA em andamento) |
+| `gateway/ota/apagado` | Pi → | `{"arquivo", "ok", "erro"?, "ts"}` (resultado do apagar) |
 | `gateway/ota/recebido` | Pi → | `{"arquivo", "ok", "tamanho", "sha256"?, "erro"?, "ts"}` (resultado do envio) |
 
 Estados de `ota/estado`:

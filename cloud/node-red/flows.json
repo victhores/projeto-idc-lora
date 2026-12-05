@@ -1971,11 +1971,17 @@
             ],
             [
                 "f100000000000901"
+            ],
+            [
+                "f100000000002002"
+            ],
+            [
+                "f100000000002003"
             ]
         ],
         "name": "estado da OTA",
-        "func": "const partes = msg.topic.split('/');   // idc/<gw>/node/<id>/status | .../ota/estado | idc/<gw>/gateway/ota/firmwares\nconst d = (msg.payload && typeof msg.payload === 'object') ? msg.payload : {};\nconst nos = flow.get('ota_nos') || {};\nconst ota = flow.get('ota_estado') || {};\nlet firmwares = flow.get('ota_firmwares') || [];\nlet aviso = null;\n\nif (partes[2] === 'node' && partes[4] === 'status') {\n    const id = partes[3];\n    nos[id] = Object.assign(nos[id] || {}, { online: !!d.online, ts: d.ts || null });\n    if (d.fw) nos[id].fw = d.fw;\n} else if (partes[2] === 'node' && partes[4] === 'ota') {\n    const id = partes[3];\n    const antes = ota[id] && ota[id].estado;\n    ota[id] = d;\n    if (d.fw) nos[id] = Object.assign(nos[id] || {}, { fw: d.fw });\n    const FINAL = { concluida: 'atualizado para v' + (d.fw || '?'), erro: 'falhou (' + (d.erro || '?') + ')',\n                    voltou: 'voltou para a versão anterior', recusada: 'pedido recusado (' + (d.erro || '?') + ')',\n                    sem_resposta: 'não respondeu', sem_confirmacao: 'não confirmou a versão nova' };\n    if (!msg.retain && antes !== d.estado && FINAL[d.estado]) aviso = 'Nó ' + id + ': ' + FINAL[d.estado];\n} else if (partes[2] === 'gateway') {\n    firmwares = Array.isArray(d.arquivos) ? d.arquivos : [];\n}\nflow.set('ota_nos', nos); flow.set('ota_estado', ota); flow.set('ota_firmwares', firmwares);\n\nconst quando = (ts) => ts ? new Date(ts).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '—';\nconst ids = Object.keys(nos).sort();\nif (!flow.get('ota_no') && ids.length) flow.set('ota_no', ids.find(i => nos[i].online) || ids[0]);\nif (!firmwares.some(a => a.arquivo === flow.get('ota_arquivo'))) flow.set('ota_arquivo', firmwares.length ? firmwares[firmwares.length - 1].arquivo : null);\n\nreturn [\n    { options: ids.map(i => ({ label: i + (nos[i].fw ? '  (v' + nos[i].fw + ')' : '') + (nos[i].online ? '' : '  offline'), value: i })),\n      payload: flow.get('ota_no') },\n    { options: firmwares.map(a => ({ label: a.arquivo + '  (' + Math.round((a.tamanho || 0) / 1024) + ' KB)', value: a.arquivo })),\n      payload: flow.get('ota_arquivo') },\n    { payload: ids.map(i => ({ 'Nó': i, 'Estado': nos[i].online ? 'online' : 'offline',\n                               'Firmware': nos[i].fw ? 'v' + nos[i].fw : '—', 'Desde': quando(nos[i].ts) })) },\n    { payload: Object.keys(ota).sort().map(i => ({ 'Nó': i, 'Andamento': ota[i].estado || '—',\n                               'Arquivo': ota[i].arquivo || '—', 'Versão': ota[i].fw ? 'v' + ota[i].fw : '—',\n                               'Erro': ota[i].erro || '', 'Hora': quando(ota[i].ts) })) },\n    aviso ? { payload: aviso } : null,\n];",
-        "outputs": 5,
+        "func": "const partes = msg.topic.split('/');   // idc/<gw>/node/<id>/status | .../ota/estado | idc/<gw>/gateway/ota/firmwares\nconst d = (msg.payload && typeof msg.payload === 'object') ? msg.payload : {};\nconst nos = flow.get('ota_nos') || {};\nconst ota = flow.get('ota_estado') || {};\nlet firmwares = flow.get('ota_firmwares') || [];\nlet aviso = null;\n\nif (partes[2] === 'node' && partes[4] === 'status') {\n    const id = partes[3];\n    nos[id] = Object.assign(nos[id] || {}, { online: !!d.online, ts: d.ts || null });\n    if (d.fw) nos[id].fw = d.fw;\n} else if (partes[2] === 'node' && partes[4] === 'ota') {\n    const id = partes[3];\n    const antes = ota[id] && ota[id].estado;\n    ota[id] = d;\n    if (d.fw) nos[id] = Object.assign(nos[id] || {}, { fw: d.fw });\n    const FINAL = { concluida: 'atualizado para v' + (d.fw || '?'), erro: 'falhou (' + (d.erro || '?') + ')',\n                    voltou: 'voltou para a versão anterior', recusada: 'pedido recusado (' + (d.erro || '?') + ')',\n                    sem_resposta: 'não respondeu', sem_confirmacao: 'não confirmou a versão nova' };\n    if (!msg.retain && antes !== d.estado && FINAL[d.estado]) aviso = 'Nó ' + id + ': ' + FINAL[d.estado];\n} else if (partes[2] === 'gateway') {\n    firmwares = Array.isArray(d.arquivos) ? d.arquivos : [];\n}\nflow.set('ota_nos', nos); flow.set('ota_estado', ota); flow.set('ota_firmwares', firmwares);\n\nconst quando = (ts) => ts ? new Date(ts).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '—';\nconst ids = Object.keys(nos).sort();\nif (!flow.get('ota_no') && ids.length) flow.set('ota_no', ids.find(i => nos[i].online) || ids[0]);\nif (!firmwares.some(a => a.arquivo === flow.get('ota_apagar'))) flow.set('ota_apagar', firmwares.length ? firmwares[0].arquivo : null);\nif (!firmwares.some(a => a.arquivo === flow.get('ota_arquivo'))) flow.set('ota_arquivo', firmwares.length ? firmwares[firmwares.length - 1].arquivo : null);\n\nreturn [\n    { options: ids.map(i => ({ label: i + (nos[i].fw ? '  (v' + nos[i].fw + ')' : '') + (nos[i].online ? '' : '  offline'), value: i })),\n      payload: flow.get('ota_no') },\n    { options: firmwares.map(a => ({ label: a.arquivo + '  (' + Math.round((a.tamanho || 0) / 1024) + ' KB)', value: a.arquivo })),\n      payload: flow.get('ota_arquivo') },\n    { payload: ids.map(i => ({ 'Nó': i, 'Estado': nos[i].online ? 'online' : 'offline',\n                               'Firmware': nos[i].fw ? 'v' + nos[i].fw : '—', 'Desde': quando(nos[i].ts) })) },\n    { payload: Object.keys(ota).sort().map(i => ({ 'Nó': i, 'Andamento': ota[i].estado || '—',\n                               'Arquivo': ota[i].arquivo || '—', 'Versão': ota[i].fw ? 'v' + ota[i].fw : '—',\n                               'Erro': ota[i].erro || '', 'Hora': quando(ota[i].ts) })) },\n    aviso ? { payload: aviso } : null,\n    { payload: firmwares.map(a => ({ 'Arquivo': a.arquivo, 'Tamanho': Math.round((a.tamanho || 0) / 1024) + ' KB',\n                                     'Pinagem': /protoboard/i.test(a.arquivo) ? 'protoboard' : (/placa/i.test(a.arquivo) ? 'placa rev A' : '—') })) },\n    { options: firmwares.map(a => ({ label: a.arquivo, value: a.arquivo })), payload: flow.get('ota_apagar') },\n];",
+        "outputs": 7,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
@@ -2388,6 +2394,228 @@
         "libs": [],
         "x": 380,
         "y": 600,
+        "wires": [
+            [
+                "f100000000000901"
+            ]
+        ]
+    },
+    {
+        "id": "f100000000000205",
+        "type": "ui-group",
+        "name": "Firmwares no servidor",
+        "page": "f100000000000101",
+        "width": "12",
+        "height": "1",
+        "order": 5,
+        "showTitle": true,
+        "className": "",
+        "visible": "true",
+        "disabled": "false",
+        "groupType": "default"
+    },
+    {
+        "id": "f100000000002001",
+        "type": "comment",
+        "z": "f100000000000001",
+        "x": 260,
+        "y": 660,
+        "wires": [
+            []
+        ],
+        "name": "Firmwares no servidor: lista e apaga (gateway/ota/apagar/<arquivo>)",
+        "info": "Lista os .bin de /var/lib/lora-ponte/firmware (gateway/ota/firmwares). O botão Apagar publica idc/<gw>/gateway/ota/apagar/<arquivo>; o lora-ponte apaga (recusa se o arquivo está numa OTA em andamento) e responde em gateway/ota/apagado."
+    },
+    {
+        "id": "f100000000002002",
+        "type": "ui-table",
+        "z": "f100000000000001",
+        "x": 640,
+        "y": 700,
+        "wires": [
+            []
+        ],
+        "group": "f100000000000205",
+        "name": "tabela firmwares",
+        "label": "",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "maxrows": 0,
+        "passthru": false,
+        "autocols": true,
+        "showSearch": false,
+        "deselect": true,
+        "selectionType": "none",
+        "columns": null,
+        "mobileBreakpoint": "sm",
+        "mobileBreakpointType": "defaults",
+        "action": "replace",
+        "className": ""
+    },
+    {
+        "id": "f100000000002003",
+        "type": "ui-dropdown",
+        "z": "f100000000000001",
+        "x": 640,
+        "y": 740,
+        "wires": [
+            [
+                "f100000000002004"
+            ]
+        ],
+        "group": "f100000000000205",
+        "name": "escolher firmware para apagar",
+        "label": "Firmware",
+        "tooltip": "",
+        "order": 2,
+        "width": "6",
+        "height": "1",
+        "passthru": false,
+        "multiple": false,
+        "chips": false,
+        "clearable": false,
+        "options": [],
+        "payload": "",
+        "topic": "topic",
+        "topicType": "msg",
+        "className": "",
+        "typeIsComboBox": true,
+        "msgTrigger": "onChange"
+    },
+    {
+        "id": "f100000000002004",
+        "type": "function",
+        "z": "f100000000000001",
+        "name": "guardar firmware para apagar",
+        "func": "flow.set('ota_apagar', msg.payload);\nreturn null;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 890,
+        "y": 740,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "f100000000002005",
+        "type": "ui-button",
+        "z": "f100000000000001",
+        "x": 140,
+        "y": 780,
+        "wires": [
+            [
+                "f100000000002006"
+            ]
+        ],
+        "group": "f100000000000205",
+        "name": "Apagar do servidor",
+        "label": "Apagar do servidor",
+        "order": 3,
+        "width": "6",
+        "height": "1",
+        "emulateClick": false,
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "delete",
+        "iconPosition": "left",
+        "payload": "",
+        "payloadType": "str",
+        "topic": "topic",
+        "topicType": "msg",
+        "buttonColor": "#c62828",
+        "textColor": "",
+        "iconColor": "",
+        "enableClick": true,
+        "enablePointerdown": false,
+        "pointerdownPayload": "",
+        "pointerdownPayloadType": "str",
+        "enablePointerup": false,
+        "pointerupPayload": "",
+        "pointerupPayloadType": "str"
+    },
+    {
+        "id": "f100000000002006",
+        "type": "function",
+        "z": "f100000000000001",
+        "name": "pedir para apagar",
+        "func": "const arquivo = flow.get('ota_apagar');\nif (!arquivo) return [null, { payload: 'Não há firmware no servidor para apagar.' }];\nconst gw = env.get('GATEWAY_ID') || 'gw1';\nreturn [\n    { topic: 'idc/' + gw + '/gateway/ota/apagar/' + arquivo, payload: '' },\n    { payload: 'Pedido para apagar ' + arquivo + ' enviado ao servidor.' },\n];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 360,
+        "y": 780,
+        "wires": [
+            [
+                "f100000000002007"
+            ],
+            [
+                "f100000000000901"
+            ]
+        ]
+    },
+    {
+        "id": "f100000000002007",
+        "type": "mqtt out",
+        "z": "f100000000000001",
+        "name": "idc/<gw>/gateway/ota/apagar/<arquivo>",
+        "topic": "",
+        "qos": "1",
+        "retain": "false",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "e000000000000301",
+        "x": 640,
+        "y": 780,
+        "wires": []
+    },
+    {
+        "id": "f100000000002008",
+        "type": "mqtt in",
+        "z": "f100000000000001",
+        "name": "firmware apagado no servidor",
+        "topic": "idc/+/gateway/ota/apagado",
+        "qos": "1",
+        "datatype": "json",
+        "broker": "e000000000000301",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 170,
+        "y": 840,
+        "wires": [
+            [
+                "f100000000002009"
+            ]
+        ]
+    },
+    {
+        "id": "f100000000002009",
+        "type": "function",
+        "z": "f100000000000001",
+        "name": "aviso do apagar",
+        "func": "// gateway/ota/apagado: o lora-ponte apagou (ou não) o firmware pedido pelo painel.\nconst d = msg.payload || {};\nmsg.payload = d.ok\n    ? 'Firmware ' + d.arquivo + ' apagado do servidor.'\n    : 'Não apaguei ' + (d.arquivo || 'o arquivo') + ': ' + (d.erro || 'erro desconhecido');\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 400,
+        "y": 840,
         "wires": [
             [
                 "f100000000000901"

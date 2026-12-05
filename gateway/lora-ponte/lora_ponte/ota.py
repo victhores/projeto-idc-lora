@@ -126,6 +126,24 @@ class RepositorioFirmware:
                     raise ErroFirmware(f"não consegui gravar {arquivo}: {e.strerror}")
         return Imagem(arquivo, caminho, len(dados), hashlib.sha256(dados).digest())
 
+    def apagar(self, arquivo: object) -> None:
+        """Apaga um firmware de OTA_DIR (pedido pelo painel: gateway/ota/apagar/<arquivo>).
+
+        Só aceita um nome de firmware válido, dentro da pasta. Deixa de servir a imagem na hora.
+        """
+        if not isinstance(arquivo, str) or not NOME_VALIDO.match(arquivo):
+            raise ErroFirmware("nome de arquivo inválido")
+        with self._trava:
+            try:
+                os.remove(os.path.join(self.pasta, arquivo))
+            except FileNotFoundError:
+                raise ErroFirmware(f"{arquivo} não existe em {self.pasta}")
+            except OSError as e:
+                raise ErroFirmware(f"não consegui apagar {arquivo}: {e.strerror}")
+            for sha, img in list(self._liberadas.items()):
+                if img.arquivo == arquivo:
+                    del self._liberadas[sha]
+
     def liberar(self, img: Imagem) -> None:
         with self._trava:
             self._liberadas[img.sha_hex] = img

@@ -279,6 +279,63 @@ def test_envio_mqtt_recusado_e_retido_ignorado(pasta):
     assert len(a.pub) == n
 
 
+# ---------------------------------------------------------------- gerenciamento pelo painel
+def test_apagar_tira_da_pasta_e_para_de_servir(pasta):
+    repo = RepositorioFirmware(str(pasta))
+    img = repo.preparar("no-1.2.0.bin")
+    repo.liberar(img)
+    repo.apagar("no-1.2.0.bin")
+    assert not (pasta / "no-1.2.0.bin").exists()
+    assert repo.liberada(img.sha_hex) is None
+    assert "no-1.2.0.bin" not in [f["arquivo"] for f in repo.listar()]
+
+
+@pytest.mark.parametrize("nome, trecho", [
+    ("../fora.bin", "inválido"),
+    ("leiame.txt", "inválido"),
+    ("no-9.9.9.bin", "não existe"),
+])
+def test_apagar_recusa(pasta, nome, trecho):
+    repo = RepositorioFirmware(str(pasta))
+    antes = sorted(p.name for p in pasta.iterdir())
+    with pytest.raises(ErroFirmware, match=trecho):
+        repo.apagar(nome)
+    assert sorted(p.name for p in pasta.iterdir()) == antes
+
+
+def test_apagar_mqtt_publica_resultado_e_lista(pasta):
+    from test_ponte import Ambiente as AmbPonte
+
+    a = AmbPonte(1)
+    a.ponte.firmwares = RepositorioFirmware(str(pasta))
+    a.ponte.tratar_evento(("mqtt", "gateway/ota/apagar/no-1.2.0.bin", b"", False))
+    res = [d for s, d, _ in a.pub if s == "gateway/ota/apagado"][-1]
+    assert res == {"arquivo": "no-1.2.0.bin", "ok": True, "ts": res["ts"]}
+    lista = [d for s, d, _ in a.pub if s == "gateway/ota/firmwares"][-1]
+    assert "no-1.2.0.bin" not in [f["arquivo"] for f in lista["arquivos"]]
+    assert not (pasta / "no-1.2.0.bin").exists()
+
+    # retido não apaga, e o resultado (fora de apagar/+) não volta como pedido
+    (pasta / "no-1.4.0.bin").write_bytes(imagem_falsa())
+    n = len(a.pub)
+    a.ponte.tratar_evento(("mqtt", "gateway/ota/apagar/no-1.4.0.bin", b"", True))
+    a.ponte.tratar_evento(("mqtt", "gateway/ota/apagado", b"{}", False))
+    assert len(a.pub) == n and (pasta / "no-1.4.0.bin").exists()
+
+
+def test_apagar_recusa_arquivo_em_ota(pasta):
+    from test_ponte import Ambiente as AmbPonte
+
+    a = AmbPonte(1)
+    a.ponte.firmwares = RepositorioFirmware(str(pasta))
+    a.hb(0)
+    a.ponte.tratar_evento(("mqtt", f"node/{NO:04X}/ota", b"no-1.2.0.bin", False))
+    a.ponte.tratar_evento(("mqtt", "gateway/ota/apagar/no-1.2.0.bin", b"", False))
+    res = [d for s, d, _ in a.pub if s == "gateway/ota/apagado"][-1]
+    assert res["ok"] is False and "andamento" in res["erro"]
+    assert (pasta / "no-1.2.0.bin").exists()
+
+
 # ---------------------------------------------------------------- ponta a ponta
 @pytest.mark.skipif(sys.platform == "win32", reason="precisa de pty")
 def test_ota_simulador_baixa_do_servidor(pasta):
