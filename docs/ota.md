@@ -122,6 +122,68 @@ para em 1 MB, e o firmware tem ~1,06 MB. As páginas que leem o MQTT usam o brok
 (usuário e senha digitados uma vez no editor). Um arquivo copiado à mão para a pasta só entra na
 lista depois de `sudo systemctl restart lora-ponte`.
 
+## Rede do Pi para a OTA pela internet
+
+Na rede da universidade (cabo), um firewall **Fortinet bloqueia o Tailscale** (o `tailscale up` fica parado
+e o Tailscale avisa "Network equipment from Fortinet may be blocking Tailscale traffic"). Por isso, para o
+painel e a OTA pela internet, o Pi fica no **hotspot do celular**, pelo Wi-Fi, e sem o cabo:
+
+```bash
+sudo nmcli connection down Hotspot                                # desliga a IDC-OTA (se estiver ligada)
+sudo nmcli connection modify Hotspot connection.autoconnect no    # e não religa no boot
+sudo nmcli dev wifi connect "<hotspot do celular>" password "<senha>"
+sudo systemctl restart tailscaled
+sudo tailscale funnel --bg 1880                                   # painel (se ainda não estiver)
+sudo tailscale funnel --bg --set-path /fw http://127.0.0.1:8070/fw
+tailscale funnel status                                           # / -> 1880 e /fw -> 8070/fw
+```
+
+A **IDC-OTA** é um hotspot criado no próprio Pi (NetworkManager, conexão `Hotspot`, Pi em `10.42.0.1`).
+Ela prende o Wi-Fi do Pi, então não dá para ter a IDC-OTA e o hotspot do celular ao mesmo tempo no mesmo
+Wi-Fi. Fica como reserva: `sudo nmcli connection up Hotspot` liga, `down` desliga. Use quando o nó
+ainda tem um firmware que só conhece a IDC-OTA, ou quando a internet falhar.
+
+## Atualizar o Pi depois de um `git pull`
+
+O serviço `lora-ponte` roda de uma cópia em `/opt/lora-ponte`: o `git pull` sozinho **não** o atualiza.
+
+```bash
+cd ~/projeto-idc-lora && git pull
+cd gateway/lora-ponte && sudo ./instalar.sh          # atualiza o serviço (precisa de internet)
+cd ~/projeto-idc-lora/gateway && docker compose restart node-red   # o Node-RED lê o flows.json ao iniciar
+```
+
+Sem internet no Pi: `sudo cp -r ~/projeto-idc-lora/gateway/lora-ponte/lora_ponte /opt/lora-ponte/ && sudo systemctl restart lora-ponte`.
+Sinal de serviço desatualizado: o painel mostra "Pedido … enviado", mas não chega o aviso de volta
+("gravado no Pi" / "apagado do servidor").
+
+## Nomes e versões
+
+- **A versão na tela do nó não diz a pinagem.** Ponha a pinagem no nome do arquivo:
+  `no-1.2.0-placa.bin` (ambiente `node`) ou `no-1.1.0-protoboard.bin` (ambiente `node_protoboard`).
+  O quadro *Firmwares no servidor* lê a pinagem pelo nome.
+- **A rede usada numa OTA é a da versão que está rodando no nó**, não a da versão que vai ser instalada.
+  Um firmware sem `OTA_URL_BASE` só conhece a rede local; depois de instalado, a próxima OTA precisa dela.
+- O Pi recusa um nome que já existe com outro conteúdo: suba a versão para gerar um arquivo novo.
+- Quem compila precisa do `include/wifi_segredos.h` (fora do git). Os `.bin` levam as senhas do Wi-Fi:
+  não versione nem compartilhe os `.bin` publicamente.
+
+## Problemas comuns
+
+| Andamento / sintoma | Causa provável | O que fazer |
+| --- | --- | --- |
+| `erro` `wifi` | O nó não entrou em nenhuma rede (celular longe ou desligado; IDC-OTA desligada) | Aproxime o nó do celular; confira o hotspot |
+| `erro` `http` | O `/fw` não está publicado (o Funnel manda `/fw` para o Node-RED, que responde 401) | `sudo tailscale funnel --bg --set-path /fw http://127.0.0.1:8070/fw` |
+| `enviando` → `sem_resposta` | O nó não ouviu a ordem pelo LoRa, ou está num firmware sem OTA | Veja se está online; aperte o RST |
+| `recusada` | O arquivo não está na pasta do Pi | Envie de novo pelo painel |
+| `voltou` | A imagem nova não se confirmou (travou no boot ou não falou com o gateway) | O nó voltou sozinho para a anterior; confira a imagem |
+| Status sem `"fw"` / `INFO descartado: tamanho …` no log | Nó e lora-ponte com implementações de OTA diferentes | Os dois precisam do código da mesma versão (rode o `instalar.sh`) |
+
+Limite conhecido: quando os dois caminhos falham, o nó informa o erro do **último** (ex.: `wifi` da
+reserva local), que pode esconder o do primeiro (ex.: `http` pela internet). Na dúvida, teste o `/fw`
+de fora: `curl -I https://<endereço>/fw/<sha256>.bin` deve responder `200` com `Server: lora-ponte-ota`
+logo depois de pedir a OTA.
+
 ## Tópicos MQTT
 
 | Tópico | Sentido | Payload |

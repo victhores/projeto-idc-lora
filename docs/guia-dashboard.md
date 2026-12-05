@@ -21,6 +21,7 @@ já existe, como rodar e o que falta fazer em cada requisito. Detalhes do banco 
 | Ao vivo (MQTT) | saúde do gateway (serviço lora-ponte, enlace com o modem, canais, modem); um cartão por nó com sinótico (entradas, o nó com barras de sinal e analógicas, saídas a relé), botões das saídas no próprio cartão com confirmação, online/offline, RSSI, SNR, perda e situação de aprovação; gráfico de RSSI de 30 min; comandos recentes; avisos de queda, de nó aguardando aprovação e de nó que não chegou ao banco | RF13, RF14, RF17, RNF01 |
 | Visão geral | aviso de nós aguardando aprovação; estado de cada nó (online, último contato, RSSI) e diagnóstico de 24 h | RF13, RF17 |
 | Nó | escolha do nó; valores atuais de cada canal com nome e unidade; gráfico das analógicas na última hora | RF11, RF16 |
+| Firmware (OTA) | versão de cada nó; atualizar o firmware de um nó; enviar um `.bin` novo para o Pi; *Firmwares no servidor* (listar e apagar); andamento ao vivo. Ver [`ota.md`](ota.md) | desafio OTA |
 | Aprovação de nós | nós novos detectados (primeiro e último contato, RSSI) com *Aprovar* / *Rejeitar*; nós já decididos com *Voltar para aguardando* | RNF10, RNF11 |
 
 As telas do banco, menos a de aprovação, mostram **só nós aprovados**. A *Ao vivo* mostra todo nó que
