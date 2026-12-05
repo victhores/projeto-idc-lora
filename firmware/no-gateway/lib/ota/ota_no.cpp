@@ -1,5 +1,6 @@
 #include "ota_no.h"
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <Update.h>
 #include <Preferences.h>
@@ -29,12 +30,36 @@
 #define OTA_PORTA OTA_PORTA_PADRAO
 #endif
 
+// Caminhos para baixar a imagem, tentados em ordem (o primeiro que der certo vale):
+//  1. Pela internet: Wi-Fi WIFI_SSID (ex.: hotspot do celular) e OTA_URL_BASE, o endereço
+//     público do Pi (Tailscale Funnel, que publica /fw do lora-ponte). Só se OTA_URL_BASE existir.
+//  2. Pela rede local: Wi-Fi OTA_LOCAL_SSID (ex.: IDC-OTA, o hotspot do próprio Pi) e
+//     http://PI_IP:OTA_PORTA. Sem OTA_URL_BASE, este é o único caminho, com o WIFI_SSID.
+// A integridade não depende do caminho: o nó confere o SHA-256 que veio pelo LoRa.
+struct CaminhoOta {
+  const char *ssid;
+  const char *senha;
+  const char *base;       // "https://..." (internet) ou nullptr (local: http://PI_IP:OTA_PORTA)
+};
+static const CaminhoOta CAMINHOS[] = {
+#ifdef OTA_URL_BASE
+  {WIFI_SSID, WIFI_SENHA, OTA_URL_BASE},
+#ifdef OTA_LOCAL_SSID
+  {OTA_LOCAL_SSID, OTA_LOCAL_SENHA, nullptr},
+#endif
+#else
+  {WIFI_SSID, WIFI_SENHA, nullptr},
+#endif
+};
+
 static const uint32_t WIFI_TIMEOUT_MS  = 20000;
 // O watchdog do loop() é de ~5 s e o HTTPClient bloqueia sem alimentá-lo: as esperas de
-// conexão e de leitura ficam bem abaixo disso (o Pi está na mesma rede local).
-static const uint16_t HTTP_CONECTAR_MS = 3000;
+// leitura ficam abaixo disso. A conexão (TCP + TLS pela internet) pode passar dos 5 s, por isso
+// o watchdog fica pausado só durante o GET.
+static const uint16_t HTTP_CONECTAR_MS = 5000;
 static const uint16_t HTTP_TIMEOUT_MS  = 4000;    // sem nenhum byte por esse tempo = desiste
 static const uint32_t DOWNLOAD_MAX_MS  = 180000;  // download inteiro
+static const uint32_t TLS_HANDSHAKE_S  = 10;
 
 // Chaves na NVS (namespace "ota")
 //   pend  : bool  imagem nova rodando sem confirmação
@@ -131,19 +156,30 @@ static void desligarWifi() {
   WiFi.mode(WIFI_OFF);
 }
 
-static ErroOta baixarEGravar(const PacoteOta &pedido, CallbackProgresso progresso) {
-  // URL = http://<pi>:<porta>/fw/<sha256 em hex>.bin  (o servidor só entrega imagens aprovadas)
+static ErroOta baixarEGravar(const PacoteOta &pedido, CallbackProgresso progresso,
+                             const CaminhoOta &caminho) {
+  // URL = <base>/fw/<sha256 em hex>.bin  (o servidor só entrega imagens aprovadas)
   char shaHex[65];
   for (uint8_t i = 0; i < 32; i++) sprintf(shaHex + 2 * i, "%02x", pedido.sha256[i]);
-  char url[128];
-  snprintf(url, sizeof(url), "http://%s:%u/fw/%s.bin", PI_IP, (unsigned)OTA_PORTA, shaHex);
+  char url[192];
+  if (caminho.base) snprintf(url, sizeof(url), "%s/fw/%s.bin", caminho.base, shaHex);
+  else snprintf(url, sizeof(url), "http://%s:%u/fw/%s.bin", PI_IP, (unsigned)OTA_PORTA, shaHex);
   Serial.printf("OTA: baixando %s (%lu bytes)\n", url, (unsigned long)pedido.tamanho);
 
+  // HTTPS sem conferir o certificado: quem garante que a imagem é a certa é o SHA-256 que veio
+  // pelo LoRa (uma imagem trocada no caminho é descartada). Declarado antes do HTTPClient, que
+  // o usa até o end().
+  WiFiClientSecure seguro;
+  seguro.setInsecure();
+  seguro.setHandshakeTimeout(TLS_HANDSHAKE_S);
   HTTPClient http;
   http.setConnectTimeout(HTTP_CONECTAR_MS);
   http.setTimeout(HTTP_TIMEOUT_MS);
-  if (!http.begin(url)) return OTA_ERRO_HTTP;
+  bool iniciou = caminho.base ? http.begin(seguro, url) : http.begin(url);
+  if (!iniciou) return OTA_ERRO_HTTP;
+  disableLoopWDT();                 // TCP + TLS podem passar dos ~5 s do watchdog
   int codigo = http.GET();
+  enableLoopWDT();
   if (codigo != HTTP_CODE_OK) {
     Serial.printf("OTA: HTTP %d\n", codigo);
     http.end();
@@ -216,24 +252,36 @@ static ErroOta baixarEGravar(const PacoteOta &pedido, CallbackProgresso progress
   return OTA_OK;
 }
 
-ErroOta otaBaixar(const PacoteOta &pedido, CallbackProgresso progresso) {
-  if (pedido.tamanho == 0) return OTA_ERRO_TAMANHO;
-
+static bool conectarWifi(const char *ssid, const char *senha) {
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);
-  WiFi.begin(WIFI_SSID, WIFI_SENHA);
+  WiFi.begin(ssid, senha);
   uint32_t t0 = millis();
   while (WiFi.status() != WL_CONNECTED) {
     feedLoopWDT();
-    if (millis() - t0 > WIFI_TIMEOUT_MS) {
-      desligarWifi();
-      return OTA_ERRO_WIFI;
-    }
+    if (millis() - t0 > WIFI_TIMEOUT_MS) return false;
     delay(100);
   }
-  Serial.printf("OTA: Wi-Fi ok, IP %s\n", WiFi.localIP().toString().c_str());
+  Serial.printf("OTA: Wi-Fi %s ok, IP %s\n", ssid, WiFi.localIP().toString().c_str());
+  return true;
+}
 
-  ErroOta erro = baixarEGravar(pedido, progresso);
+ErroOta otaBaixar(const PacoteOta &pedido, CallbackProgresso progresso) {
+  if (pedido.tamanho == 0) return OTA_ERRO_TAMANHO;
+
+  ErroOta erro = OTA_ERRO_WIFI;
+  for (const CaminhoOta &c : CAMINHOS) {
+    if (!conectarWifi(c.ssid, c.senha)) {
+      Serial.printf("OTA: Wi-Fi %s nao conectou\n", c.ssid);
+      erro = OTA_ERRO_WIFI;
+    } else {
+      erro = baixarEGravar(pedido, progresso, c);
+      if (erro == OTA_OK) break;
+      Serial.printf("OTA: caminho %s falhou (%s)\n", c.base ? c.base : "local", otaNomeErro(erro));
+    }
+    desligarWifi();
+    delay(200);
+  }
   desligarWifi();
   return erro;
 }

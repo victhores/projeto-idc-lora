@@ -25,8 +25,9 @@ Requisito: o nó precisa alcançar uma rede Wi-Fi que chegue ao Pi. O Wi-Fi só 
 - O nó só baixa do IP do Pi gravado no firmware (`PI_IP` em `include/wifi_segredos.h`).
 - O nome do arquivo no servidor é o **SHA-256** da imagem, e a ordem pelo LoRa leva o SHA-256
   inteiro. O nó calcula o SHA-256 enquanto grava e **descarta** a imagem se não bater.
-- A porta 8070 é só da rede local: o túnel da internet (Tailscale Funnel) publica apenas a 1880
-  (Node-RED). Não exponha a 8070.
+- O servidor de firmware (porta 8070) não é publicado inteiro na internet. Para a OTA pela internet,
+  o Tailscale Funnel publica **só o caminho `/fw`** (ver "Pela internet" abaixo), que entrega apenas
+  imagens já liberadas por um pedido MQTT, pelo SHA-256 (um nome de 256 bits que não dá para adivinhar).
 - O servidor só entrega imagens que foram pedidas por MQTT (com usuário e senha do broker) e
   conferidas: cabeçalho de app do ESP32-S3, tamanho plausível, nome sem `/`. Se o arquivo for
   trocado na pasta depois de liberado, ele não é mais servido.
@@ -72,6 +73,33 @@ processo em condição segura.
    `enviando` → `baixando` → `concluida` (com `"fw": "1.2.0"`). O nó fica sem STATUS durante o
    download e o reinício (pode aparecer *offline* por alguns segundos). A tela do nó mostra o
    progresso em %.
+
+## Pela internet (sem a rede IDC-OTA)
+
+Com `OTA_URL_BASE` no `include/wifi_segredos.h`, o nó baixa pela internet: entra no `WIFI_SSID`
+(uma rede com internet, ex.: hotspot do celular) e busca `<OTA_URL_BASE>/fw/<sha256>.bin`, o endereço
+público do Pi. Se falhar, tenta a reserva local `OTA_LOCAL_SSID` (ex.: `IDC-OTA`) em
+`http://PI_IP:OTA_PORTA`. O HTTPS não confere o certificado: quem garante a imagem é o SHA-256 que veio
+pelo LoRa. Assim o Wi-Fi do Pi fica livre para ele mesmo usar a internet do celular (e o Tailscale).
+
+```c
+#define WIFI_SSID       "<hotspot do celular>"
+#define WIFI_SENHA      "<senha>"
+#define OTA_URL_BASE    "https://raspberrypi.tail2cfa7b.ts.net"
+#define OTA_LOCAL_SSID  "IDC-OTA"            // reserva (hotspot do Pi)
+#define OTA_LOCAL_SENHA "<senha da IDC-OTA>"
+#define PI_IP           "10.42.0.1"
+```
+
+No Pi, publicar o `/fw` do lora-ponte no mesmo endereço do painel (uma vez; fica salvo):
+
+```bash
+sudo tailscale funnel --bg --set-path /fw http://127.0.0.1:8070/fw
+tailscale funnel status        # / -> 1880 (Node-RED) e /fw -> 8070/fw (firmware)
+```
+
+A primeira imagem com `OTA_URL_BASE` entra pelo caminho antigo (a OTA local pela `IDC-OTA`, ou USB);
+daí em diante o nó atualiza de qualquer Wi-Fi com internet.
 
 ## Pelo painel (Node-RED)
 

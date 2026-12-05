@@ -16,7 +16,7 @@
 // Versão deste firmware. Vai no MSG_INFO a cada boot: suba a cada imagem gravada por OTA,
 // para o painel mostrar qual versão cada nó está rodando.
 #define FW_MAJOR 1
-#define FW_MINOR 2
+#define FW_MINOR 3
 #define FW_PATCH 0
 
 // ---------- Configuração ----------
