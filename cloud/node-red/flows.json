@@ -769,7 +769,7 @@
             ]
         ],
         "name": "pontos do gráfico",
-        "func": "msg.payload = msg.payload.map(r => ({\n    x: new Date(r.ts).getTime(),\n    y: Math.round(r.valor * 100) / 100,\n    serie: r.unidade ? `${r.nome} (${r.unidade})` : r.nome,\n}));\nreturn msg;",
+        "func": "// Sem leitura (sensor ausente ou erro do ADS) fica de fora: não desenha 0 V.\nmsg.payload = msg.payload.filter(r => r.valor !== null && r.valor !== undefined).map(r => ({\n    x: new Date(r.ts).getTime(),\n    y: Math.round(r.valor * 100) / 100,\n    serie: r.unidade ? `${r.nome} (${r.unidade})` : r.nome,\n}));\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -1866,9 +1866,9 @@
         "type": "ui-group",
         "name": "Versão de cada nó",
         "page": "f100000000000101",
-        "width": "12",
+        "width": "8",
         "height": "1",
-        "order": 3,
+        "order": 4,
         "showTitle": true,
         "className": "",
         "visible": "true",
@@ -2233,5 +2233,165 @@
         "raw": false,
         "className": "",
         "name": "aviso da OTA"
+    },
+    {
+        "id": "f100000000000204",
+        "type": "ui-group",
+        "name": "Enviar nova versão para o Pi",
+        "page": "f100000000000101",
+        "width": "4",
+        "height": "1",
+        "order": 3,
+        "showTitle": true,
+        "className": "",
+        "visible": "true",
+        "disabled": "false",
+        "groupType": "default"
+    },
+    {
+        "id": "f100000000001001",
+        "type": "comment",
+        "z": "f100000000000001",
+        "x": 270,
+        "y": 420,
+        "wires": [
+            []
+        ],
+        "name": "Envio de firmware pelo painel: POST /ota/enviar → MQTT → lora-ponte grava na pasta",
+        "info": "O quadro manda o .bin para a rota /ota/enviar deste Node-RED (protegida pelo mesmo login do dashboard; limite de 5 MB do Node-RED, acima do 1 MB do componente de arquivo do dashboard).\nA rota confere nome e cabeçalho e publica idc/<gw>/gateway/ota/enviar/<nome>; o lora-ponte confere de novo, grava em /var/lib/lora-ponte/firmware e responde em gateway/ota/recebido."
+    },
+    {
+        "id": "f100000000001002",
+        "type": "ui-template",
+        "z": "f100000000000001",
+        "group": "f100000000000204",
+        "page": "",
+        "ui": "",
+        "name": "enviar firmware",
+        "order": 1,
+        "width": "0",
+        "height": "0",
+        "head": "",
+        "format": "<template>\n  <div class=\"ota-envio\">\n    <p class=\"ota-dica\">\n      Compile no PC (<code>pio run -e node</code>, ou <code>-e node_protoboard</code>) e escolha o\n      <code>.pio/build/node/firmware.bin</code>. Dê um nome com a versão, ex.: <code>no-1.2.0.bin</code>.\n    </p>\n    <input type=\"file\" accept=\".bin\" class=\"ota-arquivo\" @change=\"escolher\" />\n    <label class=\"ota-rotulo\">Nome no Pi (com a versão)</label>\n    <input v-model=\"nome\" type=\"text\" class=\"ota-nome\" placeholder=\"no-1.2.0.bin\" />\n    <v-btn color=\"primary\" class=\"mt-2\" block prepend-icon=\"mdi-cloud-upload\"\n           :loading=\"enviando\" :disabled=\"!arquivo || enviando\" @click=\"enviar\">\n      Enviar para o Pi\n    </v-btn>\n    <div v-if=\"mensagem\" :class=\"['ota-msg', erro ? 'ota-erro' : 'ota-ok']\">{{ mensagem }}</div>\n  </div>\n</template>\n\n<script>\nexport default {\n  data () {\n    return { arquivo: null, nome: '', enviando: false, mensagem: '', erro: false }\n  },\n  methods: {\n    escolher (e) {\n      this.arquivo = (e.target.files && e.target.files[0]) || null\n      this.mensagem = ''\n      if (this.arquivo && this.arquivo.name !== 'firmware.bin') this.nome = this.arquivo.name\n    },\n    async enviar () {\n      const nome = (this.nome || '').trim()\n      if (!/^[A-Za-z0-9._-]{1,80}\\.bin$/.test(nome)) {\n        this.erro = true\n        this.mensagem = 'Nome inválido: letras, números, ponto e hífen, terminando em .bin (ex.: no-1.2.0.bin).'\n        return\n      }\n      this.enviando = true\n      this.mensagem = ''\n      try {\n        const dados = new FormData()\n        dados.append('firmware', this.arquivo, nome)\n        const r = await fetch('/ota/enviar', { method: 'POST', body: dados })\n        this.erro = !r.ok\n        this.mensagem = await r.text()\n      } catch (e) {\n        this.erro = true\n        this.mensagem = 'Não consegui enviar: ' + e.message\n      } finally {\n        this.enviando = false\n      }\n    }\n  }\n}\n</script>\n\n<style scoped>\n.ota-dica { font-size: 0.85rem; opacity: 0.8; margin-bottom: 8px; }\n.ota-arquivo { width: 100%; }\n.ota-rotulo { display: block; margin-top: 10px; font-size: 0.8rem; opacity: 0.8; }\n.ota-nome { width: 100%; padding: 8px; border: 1px solid #bbb; border-radius: 4px; font-size: 1rem; }\n.ota-msg { margin-top: 8px; font-size: 0.9rem; }\n.ota-ok { color: #2e7d32; }\n.ota-erro { color: #c62828; }\n</style>\n",
+        "storeOutMessages": false,
+        "passthru": false,
+        "resendOnRefresh": false,
+        "templateScope": "local",
+        "className": "",
+        "x": 150,
+        "y": 460,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "f100000000001003",
+        "type": "http in",
+        "z": "f100000000000001",
+        "name": "POST /ota/enviar",
+        "url": "/ota/enviar",
+        "method": "post",
+        "upload": true,
+        "swaggerDoc": "",
+        "x": 150,
+        "y": 520,
+        "wires": [
+            [
+                "f100000000001004"
+            ]
+        ]
+    },
+    {
+        "id": "f100000000001004",
+        "type": "function",
+        "z": "f100000000000001",
+        "name": "conferir e publicar",
+        "func": "// POST /ota/enviar (multipart, campo \"firmware\"), vindo do quadro \"Enviar nova versão\".\n// Confere aqui o básico para responder na hora; o Pi (lora-ponte) confere de novo e grava.\nconst resp = (codigo, texto) => {\n    msg.statusCode = codigo;\n    msg.headers = { 'Content-Type': 'text/plain; charset=utf-8' };\n    msg.payload = texto;\n    return msg;\n};\nconst arq = (msg.req.files || [])[0];\nif (!arq || !arq.buffer) return [null, resp(400, 'Nenhum arquivo recebido.')];\nconst nome = String(arq.originalname || '');\nif (!/^[A-Za-z0-9._-]{1,80}\\.bin$/.test(nome)) {\n    return [null, resp(400, 'Nome inválido: letras, números, ponto e hífen, terminando em .bin.')];\n}\nconst b = arq.buffer;\nif (b.length < 1024 || b.length > 8 * 1024 * 1024) {\n    return [null, resp(400, 'Tamanho fora do esperado (' + b.length + ' bytes).')];\n}\nif (b[0] !== 0xE9 || (b[12] | (b[13] << 8)) !== 9) {\n    return [null, resp(400, 'Não é um firmware de ESP32-S3: escolha o .pio/build/node/firmware.bin (não o .elf).')];\n}\nconst gw = env.get('GATEWAY_ID') || 'gw1';\nreturn [\n    { topic: 'idc/' + gw + '/gateway/ota/enviar/' + nome, payload: b },\n    resp(202, 'Enviado: ' + nome + ' (' + Math.round(b.length / 1024) + ' KB). O Pi confere e grava; '\n            + 'em seguida aparece o aviso e o arquivo entra na lista de firmwares.'),\n];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 370,
+        "y": 520,
+        "wires": [
+            [
+                "f100000000001005"
+            ],
+            [
+                "f100000000001006"
+            ]
+        ]
+    },
+    {
+        "id": "f100000000001005",
+        "type": "mqtt out",
+        "z": "f100000000000001",
+        "name": "idc/<gw>/gateway/ota/enviar/<nome>",
+        "topic": "",
+        "qos": "1",
+        "retain": "false",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "e000000000000301",
+        "x": 640,
+        "y": 500,
+        "wires": []
+    },
+    {
+        "id": "f100000000001006",
+        "type": "http response",
+        "z": "f100000000000001",
+        "name": "resposta",
+        "statusCode": "",
+        "headers": {},
+        "x": 580,
+        "y": 540,
+        "wires": []
+    },
+    {
+        "id": "f100000000001007",
+        "type": "mqtt in",
+        "z": "f100000000000001",
+        "name": "firmware gravado no Pi",
+        "topic": "idc/+/gateway/ota/recebido",
+        "qos": "1",
+        "datatype": "json",
+        "broker": "e000000000000301",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 160,
+        "y": 600,
+        "wires": [
+            [
+                "f100000000001008"
+            ]
+        ]
+    },
+    {
+        "id": "f100000000001008",
+        "type": "function",
+        "z": "f100000000000001",
+        "name": "aviso do envio",
+        "func": "// gateway/ota/recebido: o lora-ponte gravou (ou recusou) o firmware enviado pelo painel.\nconst d = msg.payload || {};\nmsg.payload = d.ok\n    ? 'Firmware ' + d.arquivo + ' gravado no Pi. Já pode escolher na lista e atualizar um nó.'\n    : 'O Pi recusou ' + (d.arquivo || 'o arquivo') + ': ' + (d.erro || 'erro desconhecido');\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 380,
+        "y": 600,
+        "wires": [
+            [
+                "f100000000000901"
+            ]
+        ]
     }
 ]

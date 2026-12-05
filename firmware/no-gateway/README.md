@@ -19,7 +19,8 @@ Bibliotecas próprias em `lib/`:
 | `ota` | OTA do nó: download por Wi-Fi com SHA-256, confirmação e volta à imagem anterior ([`docs/ota.md`](../../docs/ota.md)) |
 | `enlace` | Linhas `$TIPO,...*CRC` entre modem e Pi (`quadro.h`, sem Arduino) e canais USB/UART/Wi-Fi |
 
-Compilar: `pio run -e node` ou `pio run -e gateway`. O lado do Pi é o `gateway/lora-ponte`
+Compilar: `pio run -e node` ou `pio run -e gateway`. Nó montado em protoboard (pinagem anterior à
+placa rev A): `pio run -e node_protoboard` (ver `lib/protocolo/pinos.h`). O lado do Pi é o `gateway/lora-ponte`
 ([guia](../../docs/gateway-raspberry-pi.md)). As portas `COM9`/`COM14` do `platformio.ini`
 são as do PC do Victor; troque pela sua ou apague as linhas `upload_port`/`monitor_port`.
 

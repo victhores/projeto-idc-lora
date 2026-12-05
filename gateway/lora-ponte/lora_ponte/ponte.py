@@ -210,6 +210,10 @@ class Ponte:
     # ------------------------------------------------------------------ MQTT -> rede
     def _mensagem_mqtt(self, sub: str, payload: bytes, retido: bool) -> None:
         partes = sub.split("/")
+        if partes[:3] == ["gateway", "ota", "enviar"] and len(partes) == 4:
+            if not retido:              # um envio retido no broker não é gravado de novo
+                self._receber_firmware(partes[3], payload)
+            return
         if len(partes) < 3 or partes[0] != "node":
             return
         try:
@@ -271,6 +275,27 @@ class Ponte:
         self.firmwares.liberar(img)
         self._publicar_firmwares()
         self.rede.ota(node, img.sha256, img.tamanho, img.arquivo, ota_id)
+
+    def _receber_firmware(self, arquivo: str, dados: bytes) -> None:
+        """gateway/ota/enviar/<arquivo> (payload = o firmware.bin): grava na pasta da OTA.
+
+        O resultado vai em gateway/ota/recebido (fora de enviar/+, para não voltar para cá)
+        e a lista de firmwares é republicada.
+        """
+        resultado = {"arquivo": arquivo, "tamanho": len(dados), "ts": agora_iso()}
+        try:
+            if self.firmwares is None:
+                raise ErroFirmware("OTA desligada neste gateway (OTA_HTTP_PORTA=0)")
+            img = self.firmwares.salvar(arquivo, dados)
+        except ErroFirmware as e:
+            log.warning("firmware %s recusado: %s", arquivo, e)
+            resultado.update(ok=False, erro=str(e))
+        else:
+            log.info("firmware %s recebido pelo MQTT (%d bytes, sha256 %s)", arquivo,
+                     img.tamanho, img.sha_hex[:16])
+            resultado.update(ok=True, sha256=img.sha_hex)
+        self._publicar("gateway/ota/recebido", resultado, False)
+        self._publicar_firmwares()
 
     def _publicar_firmwares(self) -> None:
         if self.firmwares is not None:

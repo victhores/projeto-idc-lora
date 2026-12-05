@@ -57,7 +57,8 @@ class ClienteMqtt:
         log.info("MQTT conectado em %s:%d", self._host, self._porta)
         self.conectado = True
         self.publicar("gateway/status", {"online": True}, True)
-        for t in ("node/+/cmd", "node/+/cmd/do/+", "node/+/status", "node/+/ota"):
+        for t in ("node/+/cmd", "node/+/cmd/do/+", "node/+/status", "node/+/ota",
+                  "gateway/ota/enviar/+"):
             client.subscribe(self.prefixo + t, qos=QOS)
         self._fila.put(("mqtt_conectado",))
 

@@ -96,6 +96,36 @@ class RepositorioFirmware:
         conferir_imagem(dados)
         return Imagem(arquivo, caminho, len(dados), hashlib.sha256(dados).digest())
 
+    def salvar(self, arquivo: object, dados: bytes) -> Imagem:
+        """Grava em OTA_DIR um firmware recebido pelo painel (MQTT gateway/ota/enviar/<arquivo>).
+
+        Confere nome, tamanho e cabeçalho antes de gravar, e não troca um arquivo que já existe
+        com outro conteúdo (o nome diz a versão; para uma versão nova, use outro nome). Mandar o
+        mesmo arquivo de novo não é erro. Grava num temporário e renomeia: quem estiver lendo a
+        pasta nunca vê um arquivo pela metade.
+        """
+        if not isinstance(arquivo, str) or not NOME_VALIDO.match(arquivo):
+            raise ErroFirmware("nome de arquivo inválido (esperado algo como no-1.2.0.bin)")
+        if not TAM_MIN <= len(dados) <= TAM_MAX:
+            raise ErroFirmware(f"tamanho {len(dados)} fora do esperado")
+        conferir_imagem(dados)
+        caminho = os.path.join(self.pasta, arquivo)
+        with self._trava:
+            try:
+                with open(caminho, "rb") as f:
+                    if f.read(TAM_MAX + 1) != dados:
+                        raise ErroFirmware(f"já existe um {arquivo} diferente na pasta; "
+                                           "use outro nome (ex.: suba a versão)")
+            except FileNotFoundError:
+                temporario = caminho + ".parcial"
+                try:
+                    with open(temporario, "wb") as f:
+                        f.write(dados)
+                    os.replace(temporario, caminho)
+                except OSError as e:
+                    raise ErroFirmware(f"não consegui gravar {arquivo}: {e.strerror}")
+        return Imagem(arquivo, caminho, len(dados), hashlib.sha256(dados).digest())
+
     def liberar(self, img: Imagem) -> None:
         with self._trava:
             self._liberadas[img.sha_hex] = img

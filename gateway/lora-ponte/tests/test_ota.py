@@ -213,6 +213,72 @@ def test_pedido_mqtt_libera_e_recusa(pasta):
     assert "no-1.2.0.bin" in [f["arquivo"] for f in lista["arquivos"]]
 
 
+# ---------------------------------------------------------------- envio pelo painel
+def test_salvar_grava_e_confere(pasta):
+    repo = RepositorioFirmware(str(pasta))
+    nova = imagem_falsa(semente=7)
+    img = repo.salvar("no-1.3.0.bin", nova)
+    assert (pasta / "no-1.3.0.bin").read_bytes() == nova
+    assert img.sha256 == hashlib.sha256(nova).digest()
+    assert repo.preparar("no-1.3.0.bin") == img
+    assert not list(pasta.glob("*.parcial"))
+    assert repo.salvar("no-1.3.0.bin", nova) == img          # mandar de novo não é erro
+
+
+@pytest.mark.parametrize("nome, dados, trecho", [
+    ("../fora.bin", imagem_falsa(), "nome"),
+    ("no-1.3.0.elf", imagem_falsa(), "nome"),
+    ("no-1.3.0.bin", imagem_falsa(chip=0), "outro chip"),
+    ("no-1.3.0.bin", b"\x7fELF" + bytes(4000), "não é uma imagem"),
+    ("no-1.3.0.bin", imagem_falsa(tamanho=100), "tamanho"),
+    ("no-1.2.0.bin", imagem_falsa(semente=9), "já existe"),  # mesmo nome, outro conteúdo
+])
+def test_salvar_recusa(pasta, nome, dados, trecho):
+    repo = RepositorioFirmware(str(pasta))
+    antes = sorted(p.name for p in pasta.iterdir())
+    with pytest.raises(ErroFirmware, match=trecho):
+        repo.salvar(nome, dados)
+    assert sorted(p.name for p in pasta.iterdir()) == antes  # nada gravado
+
+
+def test_envio_mqtt_grava_publica_resultado_e_lista(pasta):
+    from test_ponte import Ambiente as AmbPonte
+
+    a = AmbPonte(1)
+    a.ponte.firmwares = RepositorioFirmware(str(pasta))
+    nova = imagem_falsa(semente=5)
+    a.ponte.tratar_evento(("mqtt", "gateway/ota/enviar/no-1.3.0.bin", nova, False))
+    res = [d for s, d, r in a.pub if s == "gateway/ota/recebido"][-1]
+    assert res["ok"] is True and res["arquivo"] == "no-1.3.0.bin"
+    assert res["sha256"] == hashlib.sha256(nova).hexdigest()
+    lista = [d for s, d, _ in a.pub if s == "gateway/ota/firmwares"][-1]
+    assert "no-1.3.0.bin" in [f["arquivo"] for f in lista["arquivos"]]
+
+    # o arquivo recebido já pode ser pedido para um nó
+    a.ponte.tratar_evento(("mqtt", f"node/{NO:04X}/ota", b"no-1.3.0.bin", False))
+    estados = [d for s, d, _ in a.pub if s.endswith("/ota/estado")]
+    assert not estados or estados[-1]["estado"] != "recusada"
+
+
+def test_envio_mqtt_recusado_e_retido_ignorado(pasta):
+    from test_ponte import Ambiente as AmbPonte
+
+    a = AmbPonte(1)
+    a.ponte.firmwares = RepositorioFirmware(str(pasta))
+    a.ponte.tratar_evento(("mqtt", "gateway/ota/enviar/leiame.bin", b"nada", False))
+    res = [d for s, d, _ in a.pub if s == "gateway/ota/recebido"][-1]
+    assert res["ok"] is False and res["erro"]
+    assert not (pasta / "leiame.bin").exists()
+
+    n = len(a.pub)
+    a.ponte.tratar_evento(("mqtt", "gateway/ota/enviar/no-1.4.0.bin", imagem_falsa(), True))
+    assert len(a.pub) == n and not (pasta / "no-1.4.0.bin").exists()
+
+    # o resultado publicado pela ponte não volta como envio (tópico fora de enviar/+)
+    a.ponte.tratar_evento(("mqtt", "gateway/ota/recebido", b"{}", False))
+    assert len(a.pub) == n
+
+
 # ---------------------------------------------------------------- ponta a ponta
 @pytest.mark.skipif(sys.platform == "win32", reason="precisa de pty")
 def test_ota_simulador_baixa_do_servidor(pasta):

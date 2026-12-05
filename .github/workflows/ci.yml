@@ -20,7 +20,7 @@ jobs:
           python-version: "3.12"
       - run: pip install platformio
       - name: Compilar no, modem do gateway (com e sem Wi-Fi) e gateway legado
-        run: pio run -d firmware/no-gateway -e node -e gateway -e gateway_wifi -e gateway_legado
+        run: pio run -d firmware/no-gateway -e node -e node_protoboard -e gateway -e gateway_wifi -e gateway_legado
 
   lora-ponte:
     # Servico do Raspberry Pi: testes de logica, enlace com o simulador e contrato C x Python

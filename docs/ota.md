@@ -75,12 +75,22 @@ processo em condição segura.
 
 ## Pelo painel (Node-RED)
 
-Página **Firmware (OTA)** do dashboard (`/dashboard/ota`): mostra a versão de cada nó, deixa escolher
-o nó e um `.bin` da pasta do Pi e pede a atualização com o botão *Atualizar firmware* (publica o mesmo
-`node/<id>/ota` do passo 4). O andamento aparece na tabela e num aviso quando termina. Usa o broker do
-*Ao vivo* (usuário e senha digitados uma vez no editor). A lista de firmwares é publicada pelo
-lora-ponte quando ele conecta no MQTT: depois de copiar um `.bin` novo para a pasta, rode
-`sudo systemctl restart lora-ponte`.
+Página **Firmware (OTA)** do dashboard (`/dashboard/ota`), sem SSH nem `scp`:
+
+1. **Compilar no PC:** subir `FW_MAJOR/FW_MINOR/FW_PATCH` e `pio run -e node` (placa rev A) ou
+   `pio run -e node_protoboard` (montagem em protoboard). O arquivo é `.pio/build/<ambiente>/firmware.bin`.
+2. **Enviar nova versão para o Pi:** escolher o `firmware.bin`, dar um nome com a versão
+   (ex.: `no-1.2.0.bin`) e clicar em *Enviar para o Pi*. O quadro manda o arquivo para a rota
+   `POST /ota/enviar` do Node-RED (mesmo login do dashboard), que publica
+   `gateway/ota/enviar/<nome>`; o lora-ponte confere de novo, grava em `OTA_DIR` e avisa em
+   `gateway/ota/recebido`. Funciona também pelo endereço público.
+3. **Atualizar firmware de um nó:** escolher o nó e o arquivo e clicar em *Atualizar firmware*
+   (publica o mesmo `node/<id>/ota` do passo 4). O andamento aparece na tabela e num aviso.
+
+O envio usa a rota HTTP do Node-RED (limite de 5 MB) porque o componente de arquivo do dashboard
+para em 1 MB, e o firmware tem ~1,06 MB. As páginas que leem o MQTT usam o broker do *Ao vivo*
+(usuário e senha digitados uma vez no editor). Um arquivo copiado à mão para a pasta só entra na
+lista depois de `sudo systemctl restart lora-ponte`.
 
 ## Tópicos MQTT
 
@@ -91,6 +101,8 @@ lora-ponte quando ele conecta no MQTT: depois de copiar um `.bin` novo para a pa
 | `node/<id>/status` (retido) | Pi → | `{"online", "fw", "ts"}`: a versão entra aqui também (teste V12 dos requisitos) |
 | `node/<id>/info` (retido) | Pi → | `{"node", "fw": "1.1.0", "evento", "erro", "ota_sha", "rssi", "snr", "ts"}` (a cada boot do nó) |
 | `gateway/ota/firmwares` (retido) | Pi → | `{"arquivos": [{"arquivo", "tamanho"}], "ts"}` (para montar uma lista no painel) |
+| `gateway/ota/enviar/<arquivo>` | → Pi | os bytes do `firmware.bin`. O Pi confere nome, tamanho e cabeçalho e grava em `OTA_DIR`; não troca um arquivo que já existe com outro conteúdo |
+| `gateway/ota/recebido` | Pi → | `{"arquivo", "ok", "tamanho", "sha256"?, "erro"?, "ts"}` (resultado do envio) |
 
 Estados de `ota/estado`:
 
