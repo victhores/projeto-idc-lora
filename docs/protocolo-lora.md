@@ -1,20 +1,22 @@
 # Protocolo LoRa
 
-Implementação: `firmware/no-gateway/lib/protocolo/protocolo.h`, incluído pelo nó e pelo gateway.
-Como os dois compilam o mesmo arquivo, o formato é igual dos dois lados por construção.
+Implementação: `firmware/no-gateway/lib/protocolo/protocolo.h` no nó e
+`gateway/lora-ponte/lora_ponte/protocolo.py` no Pi, que é quem decodifica (o modem do gateway só usa
+o `NET_ID` e o CRC). Os dois lados são mantidos iguais pelo teste `tests/test_contrato_c.py`, que
+compila o `.h` e compara os bytes com o Python.
 
 Rádio (`lib/protocolo/radio.h`, API `Radio` da Heltec): 916,8 MHz, SF7, 125 kHz, CR 4/5,
 preâmbulo 8, 14 dBm, CRC do rádio ligado, tamanho variável. 916,8 MHz em vez de 915,0 porque
 um canal de 125 kHz centrado em 915,0 sai um pouco da faixa liberada.
 
-## Cabeçalho (6 bytes, little-endian)
+## Cabeçalho (7 bytes, little-endian)
 
 | Campo | Tipo | Descrição |
 | --- | --- | --- |
 | `netId` | u8 | `NET_ID` (0x42). Pacote de outra rede é descartado |
 | `versao` | u8 | `PROTO_VERSAO` (2) |
-| `tipo` | u8 | 1 = STATUS, 2 = COMANDO, 3 = ACK |
-| `nodeId` | u16 | Origem no STATUS, destino no COMANDO e no ACK. 16 bits baixos do MAC (`ESP.getEfuseMac() >> 32`) |
+| `tipo` | u8 | 1 = STATUS, 2 = COMANDO, 3 = ACK, 4 = OTA, 5 = INFO, 6 = ACK_INFO |
+| `nodeId` | u16 | Origem no STATUS e no INFO, destino no COMANDO, ACK, OTA e ACK_INFO. Os 2 últimos bytes do MAC (`ESP.getEfuseMac() >> 32`), o mesmo número de 4 dígitos hex da tela do nó |
 | `seq` | u16 | Contador do remetente. No ACK, é o `seq` do STATUS confirmado |
 
 Todo pacote termina com CRC-16/CCITT-FALSE (polinômio 0x1021, início 0xFFFF; "123456789" → 0x29B1)
@@ -44,12 +46,14 @@ contador `seq` próprio (não abre buracos no seq do STATUS) e é repetido até 
 | Situação | Motivo | Confirmação |
 | --- | --- | --- |
 | Ligou | boot | Não |
+| Ligou (INFO, não é STATUS) | versão do firmware e resultado da OTA | **Sim:** repete até o ACK_INFO; desiste após 6 tentativas, exceto o INFO de imagem nova da OTA, que insiste até ser confirmado ([`ota.md`](ota.md)) |
 | DI mudou (debounce 30 ms) | mudança de DI | **Sim:** repete até receber ACK, esperando 1 s, 2 s, 4 s, 8 s, 10 s... (+ até 25 % aleatório). Cada repetição leva o estado atual e um `seq` novo. Vale o ACK de qualquer `seq` desde a mudança |
 | Alguma AI variou ≥ 200 mV (2 % do fundo de escala) | mudança de AI | Não |
 | 10 s ±1 s sem transmitir | periódico | Não |
 | Recebeu COMANDO | resposta a comando | O próprio STATUS confirma o comando |
 
-Nunca transmite com menos de 300 ms de intervalo.
+STATUS periódico e por mudança nunca saem com menos de 300 ms de intervalo. A resposta a um COMANDO
+e o aceite de uma OTA saem na hora, sem esperar esse intervalo.
 
 ## Comandos (serviço `lora-ponte` no Pi)
 

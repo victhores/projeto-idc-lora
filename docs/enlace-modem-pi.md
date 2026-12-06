@@ -65,7 +65,7 @@ ainda não existem. O modem **não** olha versão, tipo, nó, DI, DO ou AI.
 
 | Situação | O que acontece |
 | --- | --- |
-| Cabo solto / USB arrancada | O Pi para de receber `$HB`. Depois de 3,5 s publica `idc/<gw>/gateway/enlace` com `"ok": false` (alarme) e tenta reabrir a porta a cada 1..5 s |
+| Cabo solto / USB arrancada | O Pi para de receber `$HB`. Depois de 3,5 s publica `idc/<gw>/gateway/enlace` com `"ok": false` (alarme). Se a porta deu erro (USB arrancada), tenta reabri-la a cada 1..5 s; com um fio da UART solto a porta continua aberta e só o alarme dispara |
 | Dois canais (ex.: UART + Wi-Fi) e um cai | O Pi passa a transmitir pelo outro sozinho (`canal_ativo` muda). As recepções continuam pelo canal vivo |
 | Pi parado | O modem mostra `Pi: SEM ENLACE!` na tela e continua repassando (o nó repete a mudança de DI até o Pi voltar) |
 | Modem travado | O watchdog do loop reinicia a placa em ~5 s; o Pi recebe `$BOOT`. Opcional: o Pi pulsa o RST do Heltec pelo GPIO17 (`MODEM_RESET_CMD`) |

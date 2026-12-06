@@ -1,13 +1,16 @@
 # Placa-base do nó (rev A)
 
 Placa onde o Heltec WiFi LoRa 32 V3 encaixa. Ela recebe 24 V do painel e entrega ao nó
-4 entradas digitais isoladas, 2 saídas a relé e 2 entradas analógicas 0–10 V. Também deixa
-footprints prontos para a fase 2 (saída 0–10 V e RS-485/Modbus).
+4 entradas digitais isoladas, 2 saídas a relé e 2 entradas analógicas 0–10 V. A fase 2 (saída 0–10 V e
+RS-485/Modbus) continua no esquemático, mas ficou fora da placa na rev A (seção 6).
 
 | Arquivo | O que é |
 | --- | --- |
 | `no-idc.kicad_pro` / `no-idc.kicad_sch` | Projeto KiCad. Abre no KiCad 8 (o arquivo está no formato do KiCad 7, que o 8 converte ao salvar) |
 | `no-idc.pdf` | Esquemático em PDF, para revisar sem abrir o KiCad |
+| `no-idc.kicad_pcb` | Layout roteado (face simples + 8 jumpers) |
+| `ERC.rpt`, `DRC.rpt` | Relatórios de verificação gerados pelo KiCad (ver "Próximos passos") |
+| `lib/`, `fp-lib-table`, `sym-lib-table` | Bibliotecas de símbolos e footprints do projeto |
 | `bom.csv` | Lista de materiais agrupada, gerada junto com o esquemático |
 | `tools/gerar_esquematico.py` | Script que gerou o esquemático a partir da lista de ligações. Depois da revisão, o `.kicad_sch` vira a fonte e o script só serve para recomeçar |
 | `../calculos/README.md` | Memória de cálculo de cada bloco |
@@ -15,7 +18,7 @@ footprints prontos para a fase 2 (saída 0–10 V e RS-485/Modbus).
 O esquemático está no estilo "por rótulos": cada componente tem os pinos ligados a rótulos com
 o nome da rede (ex.: `DI1_LOG`), e componentes com o mesmo rótulo estão ligados. A
 conectividade foi conferida exportando o netlist com o `kicad-cli` e comparando pino a pino
-com a lista de ligações (0 divergências). Antes do layout, rode o ERC no KiCad 8.
+com a lista de ligações (0 divergências).
 
 ## Diagrama de blocos
 
@@ -78,14 +81,14 @@ flowchart LR
 - **Diodo 1N5819 até o pino 5V do Heltec:** a Heltec recomenda só uma fonte ligada por vez. O
   diodo impede que os 5 V da placa voltem para a USB do PC quando os dois estiverem ligados
   durante a gravação. O Heltec recebe cerca de 4,7 V, o que sobra para o LDO de 3,3 V dele.
-- **Monitor do 24 V:** divisor 100k/10k no canal A2 do ADS1115, que alimenta o diagnóstico RF17.
+- **Monitor do 24 V:** divisor 100k/10k no canal A2 do ADS1115, previsto para o diagnóstico RF17. O
+  firmware ainda não lê esse canal (só A0 e A1).
 - **Borne "24V AUX":** 24 V já protegido, para alimentar sensores ou o COM dos relés.
 
 ### 2. Heltec V3, I2C e expansão
 - O Heltec encaixa em duas barras fêmeas 1x18. Assim ele sai da placa para gravar ou trocar.
-- **Antes do layout:** medir com paquímetro a distância entre as duas fileiras de pinos e a
-  posição da antena. O manual da Heltec não traz essa medida. Deixar a antena para fora da
-  borda da placa e sem cobre embaixo dela.
+- **Medidas do Heltec** (feitas com paquímetro antes do layout, porque o manual não traz): fileiras a
+  22,86 mm. A antena fica para fora da borda da placa e sem cobre embaixo dela.
 - Barra de expansão J12 de 8 pinos, na mesma ordem da barra J3 do Heltec para a trilha não cruzar na
   placa face simples: GND, 3V3, IO46, IO45, IO42, IO41, IO39, IO3.
 
@@ -121,8 +124,8 @@ flowchart LR
   24 V na entrada analógica, o resistor de 22k limita a corrente a ~1 mA e nada queima.
 - **ADS1115 em módulo** (placa azul vendida no Brasil) encaixado numa barra fêmea, mais fácil
   do que soldar o chip MSOP-10 à mão.
-- A meta de erro ≤ 1 % (V04) se cumpre com calibração de 2 pontos no firmware (0 V e 10 V),
-  que corrige a tolerância dos resistores.
+- A meta de erro ≤ 1 % (V04) pede calibração de 2 pontos (0 V e 10 V) para corrigir a tolerância dos
+  resistores. **Ainda não implementada:** o firmware usa o fator teórico fixo `AI_FATOR = 3,2` (`pinos.h`).
 
 ### 6. Fase 2 (fora da placa na rev A)
 
@@ -132,7 +135,7 @@ esquemático, mas com "não colocar na placa". Para voltar com eles, mude `FASE2
 
 - **Saída 0–10 V:** módulo MCP4725 + LM358 alimentado em 24 V com ganho 3 (3,3 V → 9,9 V).
 - **RS-485:** MAX3485 (3,3 V), terminação de 120 Ω por jumper, para Modbus RTU.
-- Custam pouco espaço e evitam refazer a placa se der tempo.
+- Ficaram fora da rev A para caber na placa caseira de face simples; voltam numa próxima revisão.
 
 ## Mapa de pinos do Heltec V3
 
@@ -149,12 +152,14 @@ os GPIOs 1, 2, 4–7, 19, 20, 47 e 48. Evitamos 35–38, 26, 21 (reset do OLED),
 | RS-485 TX / RX / DE | 19 / 20 / 40 | J2-18 / J2-17 / J3-9 | Fase 2 |
 | Expansão | 3, 39, 41, 42, 45, 46 | J3-14, J3-10, J3-8, J3-7, J3-6, J3-5 | 3, 45 e 46 são de strapping: não forçar nível no boot |
 
+| 5 V (entrada) | — | J2-2 | Via 1N5819 |
+| 3V3 (saída do LDO do Heltec) | — | J3-2, J3-3 | Alimenta o ADS1115 (pull-ups externos e MAX3485 ficaram fora da rev A) |
+| GND | — | J2-1, J3-1 | |
+
 Os pinos de DI, DO e I2C foram trocados de barra em 02/12/2026 (antes: DI 47, 48, 33, 34; DO 4, 5;
 I2C 41/42). Com o Heltec na orientação certa, DIs e DOs se cruzavam e a placa precisava de 13 jumpers;
-agora são 8. O `firmware/no-gateway/lib/protocolo/pinos.h` já está com os pinos novos.
-| 5 V (entrada) | — | J2-2 | Via 1N5819 |
-| 3V3 (saída do LDO do Heltec) | — | J3-2, J3-3 | Alimenta ADS1115, pull-ups e MAX3485 |
-| GND | — | J2-1, J3-1 | |
+agora são 8. O `firmware/no-gateway/lib/protocolo/pinos.h` tem as duas pinagens: a da placa (ambiente
+`node`) e a antiga, de protoboard (ambiente `node_protoboard`).
 
 Os pinos do firmware ficam em `firmware/no-gateway/lib/protocolo/pinos.h`.
 
@@ -195,7 +200,9 @@ Lista completa por referência em [`bom.csv`](bom.csv).
 
 `no-idc.kicad_pcb` é a placa de **125 × 95 mm** (cabe numa placa cobreada de 10 × 15 cm), **roteada**:
 componentes na face de cima, trilhas na face de baixo (B.Cu) e **8 jumpers de fio** por cima (as trilhas
-em F.Cu). O DRC fica limpo com isolação de 0,4 mm: nenhuma violação e nenhuma ligação faltando. Plano de GND em
+em F.Cu). Isolação de 0,4 mm. O `DRC.rpt` versionado (02/12/2026, 20:55) registra 1 violação (`copper_edge_clearance`
+numa cota em B.Cu), 4 ligações faltando (ilhas do plano de GND) e 4 avisos de footprint (furos H1–H4):
+confira no KiCad se ainda valem antes de fabricar uma nova placa. Plano de GND em
 B.Cu com 1 mm de isolação e quinas arredondadas (`tools/plano_terra.py`), 1 mm para dentro da borda, sem GND no
 lado de campo das DIs e nos contatos dos relés. Espessura mínima de 1,5 mm (sem filetes nem pontas que
 parecem falha na impressão) e pads de GND ligados direto no plano, sem raios de alívio térmico. Se
@@ -272,8 +279,9 @@ Heltec e um borne em cima do papel.
 - Depois de mexer à mão no KiCad, o `.kicad_pcb` passa a ser a fonte.
 
 ## Próximos passos
-1. ~~Revisar o esquemático e rodar o ERC~~ (0 erros, 26/11/2026).
+1. ~~Revisar o esquemático e rodar o ERC~~ (0 erros em 26/11/2026; o `ERC.rpt` de 02/12/2026 registra 1 erro
+   e 20 avisos, depois da troca de pinos: o erro é `pin_to_pin` entre `#FLG05` e o 3V3 do U2).
 2. ~~Medir o Heltec~~: fileiras a 22,86 mm (9 × 2,54), placa de 50 × 25,5 mm, pinos 1 do lado do USB.
-3. ~~Rotear a placa~~ (face simples + 8 jumpers, DRC sem erros). Heltec com as barras na ordem do pinout oficial (02/12/2026).
+3. ~~Rotear a placa~~ (face simples + 8 jumpers; ver o `DRC.rpt` acima). Heltec com as barras na ordem do pinout oficial (02/12/2026).
 4. Fazer a PCB caseira e conferir continuidade e curtos (24 V, 5 V, GND) antes de soldar.
-5. Montar e testar por blocos: alimentação, DIs, relés, AIs (calibração de 2 pontos), teste completo.
+5. Montar e testar por blocos: alimentação, DIs, relés, AIs (calibração de 2 pontos, ainda a implementar no firmware), teste completo.

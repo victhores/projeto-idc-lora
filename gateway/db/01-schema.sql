@@ -1,7 +1,7 @@
 -- Schema do banco de historico (RF16). Ver docs/banco-de-dados.md.
 -- Os dados chegam pelo MQTT publicado pelo lora-ponte (docs/topicos-mqtt.md) e sao gravados pelo db-writer.
 -- O Postgres executa os arquivos desta pasta em ordem, so na primeira subida (volume vazio).
--- Para recriar do zero: docker compose rm -sf postgres && docker volume rm gateway_postgres-data
+-- Para recriar do zero: docker compose rm -sf postgres db-writer && docker volume rm gateway_postgres-data
 -- Canais numerados a partir de 1, como na tela do no e no topico cmd/do/<n>.
 
 -- Cadastro ------------------------------------------------------------------

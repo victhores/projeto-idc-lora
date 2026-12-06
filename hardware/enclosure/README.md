@@ -16,7 +16,8 @@ Caixa impressa em 3D para a placa-base do nó, presa em trilho DIN de 35 mm.
 
 | Arquivo | Conteúdo |
 | --- | --- |
-| `gcode/caixa-no-*-PLA.gcode` | **pronto para imprimir na GTMax3D Core A2v2** (mesa 220 × 220, Marlin, PLA 1,75 mm, bico 0,4) |
+| `gcode/caixa-no-*-PLA.gcode`, `gcode/caixa-no-*-ABS.gcode` | **prontos para imprimir na GTMax3D Core A2v2** (mesa 220 × 220, Marlin, filamento 1,75 mm, bico 0,4), em PLA ou ABS |
+| `gcode/caixa-no-*-PLA-rapida-0.28.gcode`, `-0.32.gcode` | versões rápidas em PLA (camadas de 0,28/0,32 mm; base em ~3h40–3h53, tampa em ~1h57) |
 | `gcode/prusaslicer-PLA.ini`, `gcode/prusaslicer-ABS.ini` | configurações do PrusaSlicer usadas para fatiar, em PLA e em ABS |
 | `stl/base.stl`, `stl/tampa.stl`, `stl/clipe_din.stl` | peças já na posição de impressão, sem suporte |
 | `encapsulamento.py` | modelo paramétrico em CadQuery: gera os STL e confere interferências |

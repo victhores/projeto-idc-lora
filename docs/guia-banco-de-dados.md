@@ -23,6 +23,8 @@ Você é dono dos passos 2 e 3 e das views do passo 4. O formato das mensagens d
 
 ```bash
 cd gateway
+cp .env.example .env            # só na primeira vez; preencher as senhas
+# só na primeira vez: criar mosquitto/passwd com bridge, nodered e dbwriter (gateway/mosquitto/README.md)
 docker compose up -d                                   # Mosquitto, Node-RED, PostgreSQL, db-writer
 ```
 
@@ -49,6 +51,14 @@ cd gateway/lora-ponte
 
 Opções úteis do simulador: `--perda 0.2` (20 % dos pacotes perdidos), `--periodo-di 5` (DI muda a
 cada ~5 s). O nó `1111` já vem cadastrado como "Bancada 1" pelo `02-exemplo.sql`.
+
+**Aprove os nós antes de seguir.** Todo nó, inclusive o `1111` e os do simulador, entra como `pendente`, e
+nada dele é gravado até ser aprovado (seção 8). Sem isso, os "Experimente" abaixo voltam vazios. Aprove
+na página *Aprovação de nós* do dashboard, ou pelo SQL:
+
+```sql
+UPDATE no SET situacao = 'aprovado', decidido_em = now() WHERE id IN ('1111', '1222', '1333');
+```
 
 Para entrar no banco:
 
@@ -129,7 +139,9 @@ gateway 1 ──< N no 1 ──< 8 canal
                    1 ──< N status_no, diag_no, comando_ack
 ```
 
-Por isso o db-writer cadastra o nó **antes** de gravar a leitura, na mesma transação.
+Por isso o db-writer cadastra o nó **antes** de gravar a leitura, na mesma transação. Com a aprovação de
+nós, a primeira telemetria de um nó novo só cadastra o nó como `pendente`: a leitura é descartada, e as
+seguintes só são gravadas depois que o nó for aprovado.
 
 **Experimente:**
 
@@ -236,13 +248,15 @@ As permissões estão em `gateway/db/03-usuario-dashboard.sh` (`GRANT`).
 
 ## 9. Como o db-writer grava (o processo)
 
-O fluxo está desenhado em BPMN em [`modelos/gravacao-db-writer.bpmn`](modelos/gravacao-db-writer.bpmn)
-(abra no Camunda Modeler). Resumo:
+Há um desenho em BPMN em [`modelos/gravacao-db-writer.bpmn`](modelos/gravacao-db-writer.bpmn) (abra no
+Camunda Modeler), mas ele é **anterior à aprovação de nós**. O resumo abaixo é o processo atual
+(`gateway/db-writer/src/db_writer/main.py`):
 
 1. Lê o tópico para saber gateway, nó e tipo de mensagem.
 2. Ignora JSON inválido (registra aviso no log) e tópicos que não são gravados (ex.: `cmd`).
 3. Numa **transação**: cadastra o gateway se for novo e, se a mensagem for telemetria de um nó novo,
-   cadastra o nó como `pendente`. Se o nó não estiver `aprovado`, para aqui (não grava nada dele).
+   cadastra o nó como `pendente`. Toda telemetria (mesmo de nó pendente ou rejeitado) atualiza
+   `visto_em` e `ultimo_rssi`. Se o nó não estiver `aprovado`, para aqui (não grava nada dele).
    Senão, grava conforme o tópico:
 
 | Tópico | Tabela |
@@ -276,10 +290,12 @@ O fluxo está desenhado em BPMN em [`modelos/gravacao-db-writer.bpmn`](modelos/g
 
 ```sql
 ALTER TABLE no ADD COLUMN local text;
-GRANT UPDATE (local) ON no TO dashboard;    -- se o dashboard for editar
+-- O usuário dashboard só aprova/rejeita (situacao, decidido_em). Dar UPDATE em outra coluna é
+-- mudar essa regra: combine antes.
 ```
 
-Depois: copiar a mudança para `gateway/db/01-schema.sql` (e o `GRANT` para o `03-usuario-dashboard.sh`),
+Depois: pôr a mudança numa migração idempotente em `gateway/db/migracoes/` (o banco do Pi já existe) e
+copiá-la para `gateway/db/01-schema.sql`,
 atualizar `docs/banco-de-dados.md` e avisar o Bruno.
 
 **O `lora-ponte` passou a publicar um campo novo?** Acrescente a coluna na tabela, o campo em
@@ -303,7 +319,7 @@ GRANT SELECT ON v_media_hora TO dashboard;
 **Cópia de segurança e restauração:**
 
 ```bash
-docker compose exec postgres pg_dump -U idc historico > backup.sql
+docker compose exec -T postgres pg_dump -U idc --clean --if-exists historico > backup.sql
 docker compose exec -T postgres psql -U idc -d historico < backup.sql
 ```
 
@@ -319,9 +335,9 @@ docker compose up -d postgres db-writer
 
 | Teste | Como | Esperado |
 | --- | --- | --- |
-| Testes do db-writer | CI a cada push, ou `pip install -e "gateway/db-writer[dev]" && pytest gateway/db-writer` (Python 3.10+) | 18 aprovados |
+| Testes do db-writer | CI a cada push, ou `pip install -e "gateway/db-writer[dev]" && pytest gateway/db-writer` (Python 3.10+) | 26 aprovados |
 | Gravação | simulador 1 min; `SELECT no_id, count(*) FROM telemetria GROUP BY no_id` | cerca de 6 linhas ou mais por nó por minuto |
-| Nó novo | simulador com `--nos 4` | nó `1444` e 8 canais aparecem sozinhos |
+| Nó novo | simulador com `--nos 4` | nó `1444` e 8 canais aparecem sozinhos, como `pendente` (só gravam depois de aprovar) |
 | Reinícios | reiniciar o simulador; `SELECT * FROM v_diagnostico_no` | reinício contado (`motivo = boot`) |
 | Comandos | seção 9 | `comando_ack` com `ok` e `do1 = 1` na telemetria |
 | Perdas | simulador com `--perda 0.2` | `perdidos_24h` subindo |

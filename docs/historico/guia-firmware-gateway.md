@@ -1,9 +1,11 @@
 # Guia do firmware do gateway
 
+> **Documento histórico (arquivado em 06/12/2026).** Descreve um desenho anterior do projeto e não vale para o código atual. O estado atual está em [`../arquitetura.md`](../arquitetura.md) e [`../decisoes-tecnicas.md`](../decisoes-tecnicas.md).
+
 > **Obsoleto (11/11/2026):** este guia é do planejamento antigo (COBS, `lora-bridge`, RadioHead). A ideia
 > de "rádio burro + ponte em Python" voltou, mas com outro código: o modem em `firmware/no-gateway`
 > (ambiente `gateway`) e o serviço `gateway/lora-ponte`. **Use o guia novo:**
-> [`gateway-raspberry-pi.md`](gateway-raspberry-pi.md), e [`enlace-modem-pi.md`](enlace-modem-pi.md) para o
+> [`gateway-raspberry-pi.md`](../gateway-raspberry-pi.md), e [`enlace-modem-pi.md`](../enlace-modem-pi.md) para o
 > formato das linhas. Fica aqui só como histórico.
 
 Passo a passo para o Fábio construir o gateway, desde clonar o repositório até a versão final.

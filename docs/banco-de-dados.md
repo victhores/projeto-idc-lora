@@ -20,8 +20,8 @@ modem LoRa ──> lora-ponte ──MQTT──> Mosquitto ──> db-writer ─�
 | Gravação MQTT → banco | [`gateway/db-writer/`](../gateway/db-writer/) |
 | Formato das mensagens (contrato de entrada) | [`topicos-mqtt.md`](topicos-mqtt.md) |
 | Dados de teste sem placas | simulador do `lora-ponte` ([guia do Pi, seção 10](gateway-raspberry-pi.md)) |
-| Telas de exemplo lendo o banco | [`cloud/node-red/flows.json`](../cloud/node-red/flows.json) |
-| Processo de gravação em BPMN (Camunda 8) | [`docs/modelos/gravacao-db-writer.bpmn`](modelos/gravacao-db-writer.bpmn) |
+| Telas do painel (Visão geral, Nó, Aprovação de nós) | [`cloud/node-red/flows.json`](../cloud/node-red/flows.json) |
+| Processo de gravação em BPMN (Camunda 8) | [`docs/modelos/gravacao-db-writer.bpmn`](modelos/gravacao-db-writer.bpmn): **anterior à aprovação de nós** (não tem o "nó aprovado?"); o processo atual está em [Aprovação de nós](#aprovação-de-nós) |
 
 ## Como conectar
 
@@ -101,14 +101,18 @@ erDiagram
         integer recebidos
         integer perdidos
         integer duplicados
+        smallint rssi
+        real snr
     }
     comando_ack {
         bigint id PK
         timestamptz ts
+        text gateway_id FK
         text no_id FK
         integer cmd_id
         text resultado
         smallint tentativas
+        text erro
     }
     status_gateway {
         timestamptz ts PK
@@ -146,9 +150,9 @@ Nenhum nó desconhecido entra no histórico sem autorização:
 
 | Situação (`no.situacao`) | Como chega nela | O db-writer grava os dados? | Aparece nas telas? |
 | --- | --- | --- | --- |
-| `pendente` | sozinho, na primeira telemetria de um nodeId novo | **não** (só atualiza `visto_em` e `ultimo_rssi`) | só na página *Aprovação de nós* |
+| `pendente` | sozinho, na primeira telemetria de um nodeId novo | **não** (só atualiza `visto_em` e `ultimo_rssi`) | na *Aprovação de nós*, num aviso da *Visão geral* e na *Ao vivo* (cartão marcado "aguardando aprovação", sem comandos) |
 | `aprovado` | botão *Aprovar* no dashboard | sim: telemetria, status, diag e cmd/ack | em todas |
-| `rejeitado` | botão *Rejeitar* no dashboard | não, e não volta a aparecer como pendente | só na lista de decididos |
+| `rejeitado` | botão *Rejeitar* no dashboard | não, e não volta a aparecer como pendente | na lista de decididos e na *Ao vivo* (marcado "rejeitado") |
 
 - Só a **telemetria** cadastra nó novo: é a prova de que o nó existe no rádio. `status`, `diag` e
   `cmd/ack` de um id desconhecido são ignorados (um `cmd` mandado para um id inventado não cria nó).
@@ -165,7 +169,7 @@ Todas mostram **só nós aprovados**.
 | `v_estado_no` | nó | online, último contato, último motivo, RSSI/SNR e últimas leituras (RF13) |
 | `v_estado_canal` | canal | valor atual de cada canal com nome e unidade do cadastro (RF11) |
 | `v_leitura` | canal × leitura | histórico já convertido para a unidade de engenharia (RF16); **sempre filtrar por `no_id` e `ts`** |
-| `v_diagnostico_no` | nó | leituras, perdidos, RSSI médio, quedas, reinícios e comandos sem ACK nas últimas 24 h (RF17) |
+| `v_diagnostico_no` | nó | leituras, perdidos, RSSI médio, quedas, reinícios e comandos com `cmd/ack` diferente de `ok` (falhou ou inválido) nas últimas 24 h (RF17) |
 
 Funções usadas pelas views: `bruto_canal(telemetria, 'ai1')` pega o valor bruto de um canal numa
 linha de telemetria; `valor_eng(bruto, canal)` converte mV para a unidade do canal pela escala
@@ -294,5 +298,5 @@ docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USE
 | --- | --- |
 | Teste V11 com placas reais (1 h) | Testado com o simulador do `lora-ponte`; falta bancada |
 | Retenção (apagar dados antigos) | Desnecessária no volume atual (~1 milhão de linhas/mês); TimescaleDB se precisar |
-| `cloud/node-red/tags.json` | Substituído pelas tabelas `no` e `canal`; o Bruno decide se remove |
-| Erro de ADC e motivo do reset do nó | Dependem do firmware publicar (pendência do Victor em `decisoes-tecnicas.md`) |
+| Motivo do reset do nó | O firmware ainda não manda (o erro de ADC já chega: AI sem leitura vira `NULL`) |
+| BPMN do db-writer | Atualizar `docs/modelos/gravacao-db-writer.bpmn` com a aprovação de nós |

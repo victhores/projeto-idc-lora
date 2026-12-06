@@ -13,16 +13,18 @@ nó ──MSG_INFO "ota_nova" (LoRa)──> lora-ponte ──ACK_INFO──> nó
 
 ## Por que o arquivo não vai pelo LoRa
 
-O firmware do nó tem ~1 MB (31 % da partição de 3,3 MB). A SF7/125 kHz cabem ~240 bytes por pacote,
-com ~0,4 s de ar cada, mais as confirmações: seria **cerca de 1 hora** ocupando o único canal da
-rede, com todos os nós sem conseguir falar. Pelo Wi-Fi leva poucos segundos. O LoRa só leva a ordem (45 bytes), então a
+O firmware do nó tem ~1,06 MB (32 % da partição de 3,3 MB). A SF7/125 kHz cabem ~240 bytes por pacote,
+com ~0,39 s de ar cada: seriam ~4.400 pacotes, **cerca de 30 min com o canal 100 % ocupado** (mais as
+confirmações), com todos os nós sem conseguir falar; respeitando 1 % de ocupação, uns 2 dias. Pelo Wi-Fi leva poucos segundos. O LoRa só leva a ordem (45 bytes), então a
 OTA continua sendo comandada pelo mesmo caminho de tudo o mais.
 
-Requisito: o nó precisa alcançar uma rede Wi-Fi que chegue ao Pi. O Wi-Fi só liga durante a OTA.
+Requisito: o nó precisa de uma rede Wi-Fi com internet (caminho padrão, ver "Pela internet") ou da
+rede local do Pi (reserva). O Wi-Fi só liga durante a OTA.
 
 ## Segurança e integridade
 
-- O nó só baixa do IP do Pi gravado no firmware (`PI_IP` em `include/wifi_segredos.h`).
+- O nó só baixa dos endereços gravados no firmware (`include/wifi_segredos.h`): o endereço público do Pi
+  (`OTA_URL_BASE`) e, na reserva local, `PI_IP`.
 - O nome do arquivo no servidor é o **SHA-256** da imagem, e a ordem pelo LoRa leva o SHA-256
   inteiro. O nó calcula o SHA-256 enquanto grava e **descarta** a imagem se não bater.
 - O servidor de firmware (porta 8070) não é publicado inteiro na internet. Para a OTA pela internet,
@@ -57,9 +59,11 @@ processo em condição segura.
    (`pio run -e node -t upload`). Daí em diante, as próximas versões vão por OTA.
 2. **Gerar a versão nova:** subir `FW_MAJOR/FW_MINOR/FW_PATCH` em `src/node/main.cpp` e compilar
    (`pio run -e node`). A imagem é `.pio/build/node/firmware.bin` (não o `.elf`).
-3. **Copiar para o Pi** com um nome que diga a versão:
+3. **Copiar para o Pi** com um nome que diga a versão (ou enviar pelo painel, ver "Pelo painel"). A pasta é
+   do usuário `lora-ponte`, então copie para a home e instale com `sudo`:
    ```bash
-   scp .pio/build/node/firmware.bin pi@<pi>:/var/lib/lora-ponte/firmware/no-1.2.0.bin
+   scp .pio/build/node/firmware.bin <usuario>@<pi>:/tmp/no-1.2.0.bin
+   ssh <usuario>@<pi> sudo install -o lora-ponte -m 644 /tmp/no-1.2.0.bin /var/lib/lora-ponte/firmware/
    ```
 4. **Pedir a OTA** do nó `1A2B` (id da tela do nó):
    ```bash
@@ -119,8 +123,10 @@ Página **Firmware (OTA)** do dashboard (`/dashboard/ota`), sem SSH nem `scp`:
 
 O envio usa a rota HTTP do Node-RED (limite de 5 MB) porque o componente de arquivo do dashboard
 para em 1 MB, e o firmware tem ~1,06 MB. As páginas que leem o MQTT usam o broker do *Ao vivo*
-(usuário e senha digitados uma vez no editor). Um arquivo copiado à mão para a pasta só entra na
-lista depois de `sudo systemctl restart lora-ponte`.
+(usuário e senha digitados uma vez no editor). Um arquivo copiado à mão para a pasta entra na lista do
+painel na próxima vez que o lora-ponte a publicar (ao reconectar no MQTT, ou depois de qualquer pedido de
+OTA, envio ou apagar); para forçar, `sudo systemctl restart lora-ponte`. O pedido de OTA lê a pasta
+direto, então o arquivo já funciona antes de aparecer na lista.
 
 ## Rede do Pi para a OTA pela internet
 
@@ -181,15 +187,16 @@ Sinal de serviço desatualizado: o painel mostra "Pedido … enviado", mas não 
 
 Limite conhecido: quando os dois caminhos falham, o nó informa o erro do **último** (ex.: `wifi` da
 reserva local), que pode esconder o do primeiro (ex.: `http` pela internet). Na dúvida, teste o `/fw`
-de fora: `curl -I https://<endereço>/fw/<sha256>.bin` deve responder `200` com `Server: lora-ponte-ota`
-logo depois de pedir a OTA.
+de fora, com um GET (o servidor não responde HEAD, então `curl -I` dá 501):
+`curl -s -o /dev/null -D - https://<endereço>/fw/<sha256>.bin` deve responder `200` com
+`Server: lora-ponte-ota` logo depois de pedir a OTA.
 
 ## Tópicos MQTT
 
 | Tópico | Sentido | Payload |
 | --- | --- | --- |
 | `node/<id>/ota` | → Pi | `{"arquivo": "no-1.2.0.bin", "id": <qualquer>}` ou só o nome em texto |
-| `node/<id>/ota/estado` (retido) | Pi → | `{"id", "estado", "arquivo", "sha256", "tamanho", "tentativas", "fw"?, "erro"?, "ts"}` |
+| `node/<id>/ota/estado` (retido, menos `recusada`) | Pi → | `{"id", "estado", "arquivo", "sha256", "tamanho", "tentativas", "fw"?, "erro"?, "ts"}` |
 | `node/<id>/status` (retido) | Pi → | `{"online", "fw", "ts"}`: a versão entra aqui também (teste V12 dos requisitos) |
 | `node/<id>/info` (retido) | Pi → | `{"node", "fw": "1.1.0", "evento", "erro", "ota_sha", "rssi", "snr", "ts"}` (a cada boot do nó) |
 | `gateway/ota/firmwares` (retido) | Pi → | `{"arquivos": [{"arquivo", "tamanho"}], "ts"}` (para montar uma lista no painel) |
@@ -232,3 +239,5 @@ contrato de bytes C × Python dos pacotes novos em `test_contrato_c.py`).
 | `firmware/no-gateway/src/node/main.cpp` | Versão do firmware, MSG_INFO, recepção do MSG_OTA |
 | `gateway/lora-ponte/lora_ponte/ota.py` | Pasta de firmwares e servidor HTTP |
 | `gateway/lora-ponte/lora_ponte/rede.py` | Andamento da OTA (envio, repetição, prazos, estados) |
+| `gateway/lora-ponte/lora_ponte/ponte.py` | Pedidos MQTT: OTA de um nó, envio e apagar de firmware |
+| `cloud/node-red/flows.json` | Página Firmware (OTA): versões, atualizar, enviar, Firmwares no servidor |

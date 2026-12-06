@@ -13,8 +13,11 @@ Guia completo (fiação, UART do Pi, instalação, Node-RED, acesso remoto):
 - Decodifica os STATUS (`protocolo.py`, espelho do `protocolo.h`) e publica `idc/<gw>/node/<id>/telemetry`.
 - Responde o ACK das mudanças de DI, descarta duplicados, conta perdidos, marca offline (~33 s).
 - Recebe `.../cmd` e `.../cmd/do/<n>`, manda ao nó (3 tentativas) e publica `.../cmd/ack`.
-- OTA dos nós: serve os `.bin` de `OTA_DIR` por HTTP (porta 8070) e manda a ordem pelo LoRa
-  (`node/<id>/ota` → `node/<id>/ota/estado`). Ver [`docs/ota.md`](../../docs/ota.md).
+- OTA dos nós: manda a ordem pelo LoRa (`node/<id>/ota` → `node/<id>/ota/estado`) e serve por HTTP
+  (porta 8070) só `/fw/<sha256>.bin` de imagens liberadas por um pedido. Recebe firmware enviado pelo
+  painel (`gateway/ota/enviar/<arquivo>` → `gateway/ota/recebido`), apaga
+  (`gateway/ota/apagar/<arquivo>` → `gateway/ota/apagado`) e publica a lista retida
+  `gateway/ota/firmwares`. Ver [`docs/ota.md`](../../docs/ota.md).
 - Vigia o enlace com o modem (heartbeat de 1 s): reabre a porta, troca de canal e publica o alarme
   `idc/<gw>/gateway/enlace`. Opcional: reinicia o modem pelo GPIO17.
 
@@ -29,6 +32,8 @@ Guia completo (fiação, UART do Pi, instalação, Node-RED, acesso remoto):
 | `lora_ponte/ota.py` | Pasta de firmwares e servidor HTTP da OTA |
 | `lora_ponte/ponte.py` | Junta tudo; heartbeat, escolha de canal, alarme, reset do modem |
 | `lora_ponte/mqtt.py` | Cliente MQTT com LWT e reconexão |
+| `lora_ponte/config.py` | Variáveis de ambiente (inclusive `OTA_DIR` e `OTA_HTTP_PORTA`) |
+| `lora_ponte/__main__.py` | Ponto de entrada (`python -m lora_ponte`) |
 | `lora_ponte/simulador.py` | Modem + nós virtuais para testar sem placas |
 | `instalar.sh`, `systemd/`, `lora-ponte.env.example` | Instalação no Pi |
 | `tests/` | Testes (`python -m pytest tests`), inclusive C × Python e ponta a ponta com o simulador |
@@ -44,3 +49,8 @@ LORA_CANAIS=serial:/tmp/lora-sim MQTT_HOST=<broker> python -m lora_ponte   # ter
 ```
 
 Também aceita `--env arquivo.env` com as mesmas variáveis do `/etc/lora-ponte.env`.
+
+## Atualizar no Pi
+
+O serviço roda de uma cópia em `/opt/lora-ponte`. Depois de um `git pull`, rode `sudo ./instalar.sh` de novo
+(a configuração em `/etc/lora-ponte.env` é mantida); só o `git pull` não muda o que está rodando.

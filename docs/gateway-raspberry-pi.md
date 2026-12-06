@@ -20,9 +20,9 @@ Nós ──LoRa 916,8 MHz──> Heltec V3 "modem" ──UART 3,3 V (fios)──
 | Peça | O que sabe | Onde está |
 | --- | --- | --- |
 | Heltec do gateway (modem) | Só o rádio: aceita quadros com `NET_ID` e CRC certos e repassa ao Pi com RSSI/SNR; transmite o que o Pi mandar | `firmware/no-gateway`, ambiente `gateway` |
-| `lora-ponte` no Pi | Formato dos pacotes (DI, DO, AI), tabela de nós, ACK, duplicados, perdidos, offline, fila de comandos, MQTT | `gateway/lora-ponte` |
-| db-writer + PostgreSQL | Histórico, cadastro de nós e canais, diagnóstico; grava o que chega no MQTT | `gateway/db`, `gateway/db-writer` |
-| Node-RED + FlowFuse Dashboard | Tópicos MQTT (ao vivo e comandos) e o banco (histórico e cadastro) | `cloud/node-red` |
+| `lora-ponte` no Pi | Formato dos pacotes (DI, DO, AI), tabela de nós, ACK, duplicados, perdidos, offline, fila de comandos, MQTT e o servidor de firmware da OTA (porta 8070) | `gateway/lora-ponte` |
+| db-writer + PostgreSQL | Histórico, cadastro de nós (com aprovação) e canais, diagnóstico; grava o que chega no MQTT | `gateway/db`, `gateway/db-writer` |
+| Node-RED + FlowFuse Dashboard | Tópicos MQTT (Ao vivo, comandos, OTA) e o banco (histórico e aprovação de nós) | `cloud/node-red` |
 
 Por que assim: é o mesmo desenho do LoRaWAN (o gateway só repassa e um "servidor de rede" entende os
 dados). Um nó com sensores novos exige mudar só o `lora-ponte`, nunca regravar o gateway. E a lógica
@@ -91,7 +91,7 @@ Grave o Raspberry Pi OS com o Raspberry Pi Imager, já com usuário, Wi-Fi e SSH
 ```bash
 sudo apt update && sudo apt full-upgrade -y
 sudo apt install -y git mosquitto-clients
-git clone https://github.com/victhores/projeto-idc-lora.git
+git clone git@github.com:victhores/projeto-idc-lora.git    # repositório privado: precisa da chave SSH do Pi no GitHub
 ```
 
 ### 4.2 Liberar a UART dos pinos 8/10 para o modem
@@ -161,13 +161,15 @@ journalctl -u lora-ponte -f            # log ao vivo
 
 O `instalar.sh` cria o usuário de serviço `lora-ponte` (grupos `dialout` e `gpio`), copia o código para
 `/opt/lora-ponte` com um ambiente virtual Python, instala `/etc/lora-ponte.env` (só na primeira vez) e
-ativa o serviço systemd, que sobe no boot e volta sozinho em 3 s se cair. Para atualizar depois de um
-`git pull`, rode o `instalar.sh` de novo (a configuração é mantida).
+ativa o serviço systemd, que sobe no boot e volta sozinho em 3 s se cair. Também cria a pasta dos
+firmwares da OTA (`/var/lib/lora-ponte/firmware`). O serviço roda dessa cópia em `/opt`: **depois de um
+`git pull`, rode o `instalar.sh` de novo** (a configuração é mantida), senão o Pi continua no código antigo.
 
 Log esperado:
 
 ```
 INFO lora_ponte: lora-ponte 1.0.0 | gateway gw1 | canais serial:/dev/serial0 | MQTT localhost:1883
+INFO lora_ponte.ota: OTA: servidor de firmware em http://0.0.0.0:8070/fw/
 INFO lora_ponte.canais: serial:/dev/serial0 aberto
 INFO lora_ponte.mqtt: MQTT conectado em localhost:1883
 INFO lora_ponte.ponte: enlace com o modem ok via serial:/dev/serial0
@@ -185,6 +187,8 @@ INFO lora_ponte.rede: node 1A2B online
 | `MQTT_USER` / `MQTT_PASSWORD` | vazio | Usuário `bridge` do Mosquitto |
 | `MODEM_RESET_CMD` | vazio (desligado) | Comando que reinicia o modem (seção 6.3) |
 | `MODEM_RESET_APOS_S` | `20` | Segundos sem enlace antes do reset |
+| `OTA_DIR` | `/var/lib/lora-ponte/firmware` | Pasta dos `.bin` para a OTA dos nós |
+| `OTA_HTTP_PORTA` | `8070` | Porta do servidor de firmware (`0` desliga a OTA) |
 | `LOG_LEVEL` | `INFO` | `DEBUG` mostra cada linha do enlace |
 
 Exemplos de `LORA_CANAIS`:
@@ -204,7 +208,8 @@ O modem manda `$HB` a cada 1 s; o Pi também. Sem `$HB` do modem por 3,5 s, o `l
 - loga `ALARME: sem enlace com o modem LoRa`;
 - publica `idc/gw1/gateway/enlace` (retido) com `"ok": false`. **É esse tópico que o Node-RED usa
   para mostrar o alarme**;
-- continua tentando reabrir a porta (1, 2, 4, 5, 5... s). Quando o `$HB` volta, publica `"ok": true`.
+- se a porta deu erro (USB arrancada), tenta reabri-la (1, 2, 4, 5, 5... s); um fio da UART solto não
+  fecha a porta, então aí só o alarme dispara. Quando o `$HB` volta, publica `"ok": true`.
 
 Nenhum dado se perde em silêncio: a mudança de DI é repetida pelo nó até o ACK, e um nó sem notícia
 por ~33 s aparece como offline.
@@ -234,7 +239,7 @@ coletor no RST, como na placa de acoplamento), a lógica inverte: nível alto li
 MODEM_RESET_CMD=pinctrl set 17 op dh; sleep 0.3; pinctrl set 17 op dl     # versão com transistor
 ```
 
-O comando roda no máximo uma vez a cada 60 s. (`pinctrl` vem no Raspberry Pi OS Bookworm; no Bullseye,
+O comando roda no máximo uma vez a cada 3 × `MODEM_RESET_APOS_S` (60 s com o padrão de 20 s). (`pinctrl` vem no Raspberry Pi OS Bookworm; no Bullseye,
 use `raspi-gpio set 17 op dl; sleep 0.3; raspi-gpio set 17 ip`.)
 
 ### 6.4 Serviço e MQTT
@@ -274,8 +279,8 @@ usuário `nodered`. Depois:
 | Serviço do Pi vivo | `mqtt in` em `idc/gw1/gateway/status` |
 
 Para a interface modular: como o `+` do tópico pega todos os nós, um único fluxo atende qualquer
-quantidade de nós; o nome de cada nó e de cada canal vem do cadastro no banco (tabelas `no` e
-`canal`), que também guarda o histórico. Telas lendo o banco: [`guia-dashboard.md`](guia-dashboard.md).
+quantidade de nós; o nome de cada nó e de cada canal vem das tabelas `no` e `canal` do banco (editáveis
+só por SQL; nó novo entra pendente até ser aprovado no painel), que também guardam o histórico. Telas lendo o banco: [`guia-dashboard.md`](guia-dashboard.md).
 
 ## 9. Acesso pela internet
 
@@ -296,15 +301,22 @@ fechados para a internet.
 
 ### 9.1 Tailscale Funnel (recomendado: grátis e sem domínio)
 
-O Pi precisa de **internet direta**. Rede com login em página do navegador (Wi-Fi de visitante,
-algumas redes da faculdade) não serve, porque o Pi não tem tela para fazer o login: use o hotspot do
-celular (`sudo nmcli dev wifi connect "<rede>" password "<senha>"`).
+O Pi precisa de **internet que deixe o Tailscale passar**. Rede com login em página do navegador (Wi-Fi de
+visitante) não serve, porque o Pi não tem tela para fazer o login, e a **rede cabeada da universidade
+(firewall Fortinet) bloqueia o Tailscale** (o `tailscale up` fica parado). Use o hotspot do celular, sem o
+cabo; se a IDC-OTA estiver ligada, ela prende o Wi-Fi, então desligue-a antes:
+
+```bash
+sudo nmcli connection down Hotspot                  # IDC-OTA (reserva da OTA, ver docs/ota.md)
+sudo nmcli dev wifi connect "<rede>" password "<senha>"
+```
 
 ```bash
 curl -fsSL https://tailscale.com/install.sh | sh
 sudo tailscale up                     # mostra um link: abra no PC ou celular e entre na conta Tailscale
 sudo tailscale funnel --bg 1880       # na 1ª vez mostra outro link para habilitar o Funnel: abra e aprove
-tailscale funnel status               # mostra o endereço: https://<nome-do-pi>.<sua-rede>.ts.net/
+sudo tailscale funnel --bg --set-path /fw http://127.0.0.1:8070/fw   # firmware da OTA pela internet
+tailscale funnel status               # https://<nome-do-pi>.<sua-rede>.ts.net: / -> 1880 e /fw -> 8070/fw
 ```
 
 - O endereço fica fixo e **continua valendo depois de reiniciar o Pi** (`--bg` deixa a configuração salva).
@@ -313,7 +325,8 @@ tailscale funnel status               # mostra o endereço: https://<nome-do-pi>
 - A rede da faculdade pode bloquear endereços `.ts.net`: para testar, use o celular no 4G, com o
   Wi-Fi desligado. Na mesma rede do Pi também dá para abrir direto: `http://<ip-do-pi>:1880/dashboard/`
   (o IP sai com `hostname -I`).
-- Desligar: `sudo tailscale funnel --https=443 off`. Religar: `sudo tailscale funnel --bg 1880`.
+- Desligar: `sudo tailscale funnel --https=443 off`. Religar: os dois comandos `funnel --bg` acima (sem o
+  `/fw`, a OTA pela internet dá `erro` `http`).
 
 Para acesso só da equipe (sem ficar público), use `tailscale serve --bg 1880` e instale o app do
 Tailscale nos celulares/PCs da equipe.
@@ -402,4 +415,4 @@ Testes automáticos (também rodam no CI): `python -m pytest gateway/lora-ponte/
 | `git pull`: `Permission denied (publickey)` | O repositório é privado: a chave do Pi (`~/.ssh/id_ed25519.pub`) precisa estar no GitHub (deploy key só leitura, cadastrada pelo dono do repositório). Não rode `git` com `sudo`: o root não tem a chave |
 | Endereço do Funnel não abre | Esperar alguns minutos depois de ligar; testar no 4G (a rede da faculdade pode bloquear `.ts.net`); conferir `tailscale funnel status` e `docker compose ps` |
 | Página *Ao vivo* sem dados | Senha do broker no Node-RED: no editor, broker *Mosquitto do gateway*, usuário `nodered` + senha do `passwd`, *Deploy* |
-| Mudei de branch e o dashboard não mudou | O Node-RED só lê o `flows.json` ao iniciar e o db-writer roda da imagem: `docker compose up -d --build && docker compose restart node-red` |
+| Mudei de branch (ou dei `git pull`) e nada mudou | O Node-RED só lê o `flows.json` ao iniciar, o db-writer roda da imagem e o lora-ponte de `/opt`: `docker compose up -d --build && docker compose restart node-red` e `cd lora-ponte && sudo ./instalar.sh` |

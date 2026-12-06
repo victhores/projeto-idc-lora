@@ -69,10 +69,12 @@ struct __attribute__((packed)) PacoteAck {
 static_assert(sizeof(PacoteAck) == 9, "PacoteAck mudou");
 
 // ---------- OTA (atualização remota do firmware do nó) ----------
-// O arquivo .bin NÃO passa pelo LoRa (seriam ~15 min a SF7). O LoRa só leva a ordem:
+// O arquivo .bin NÃO passa pelo LoRa: ~1 MB a SF7 seriam ~30 min com o canal 100 % ocupado
+// (~2 dias respeitando 1 % de ocupação). O LoRa só leva a ordem:
 //   1. gateway -> nó  MSG_OTA  : tamanho e SHA-256 da imagem aprovada no Pi
 //   2. nó -> gateway  MSG_INFO : OTA_ACEITA (vai baixar) ou OTA_ERRO (com o código)
-//   3. o nó liga o Wi-Fi, baixa http://<PI_IP>:<OTA_PORTA>/fw/<sha256>.bin, confere o
+//   3. o nó liga o Wi-Fi e baixa <OTA_URL_BASE>/fw/<sha256>.bin (internet, HTTPS) ou, na
+//      reserva local, http://<PI_IP>:<OTA_PORTA>/fw/<sha256>.bin (ver lib/ota); confere o
 //      tamanho e o SHA-256 enquanto grava na partição livre e reinicia nela
 //   4. no boot da imagem nova: MSG_INFO OTA_NOVA, repetido até o ACK do gateway. O ACK
 //      confirma a imagem; sem ele (ou se ela travar 3 vezes no boot) o nó volta à anterior.
@@ -106,7 +108,7 @@ static_assert(sizeof(PacoteOta) == 45, "PacoteOta mudou");
 
 // Nó -> gateway: versão do firmware e andamento da OTA.
 struct __attribute__((packed)) PacoteInfo {
-  Cabecalho cab;          // nodeId = origem; seq = mesmo contador do STATUS
+  Cabecalho cab;          // nodeId = origem; seq = contador próprio do INFO (não o do STATUS)
   uint8_t  evento;        // EventoInfo
   uint8_t  erro;          // ErroOta (só em INFO_OTA_ERRO)
   uint8_t  fw[3];         // versão do firmware rodando: major, minor, patch

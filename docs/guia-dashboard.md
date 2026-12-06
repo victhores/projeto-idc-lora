@@ -13,15 +13,16 @@ já existe, como rodar e o que falta fazer em cada requisito. Detalhes do banco 
   como arquivo de flows. Cada *Deploy* grava direto no repositório; é só fazer commit.
 - **Conexão com o banco sem senha no flow.** O nó de configuração *Banco do projeto (variáveis PG\*)*
   lê host, usuário e senha das variáveis de ambiente que o compose passa.
-- **Telas de exemplo** na aba *Banco – exemplo (Lucas)*, lendo o PostgreSQL, e a página *Ao vivo* na
-  aba *Ao vivo (MQTT)*, lendo direto do Mosquitto:
+- **Cinco páginas em três abas do editor:** *Banco – exemplo (Lucas)* (Visão geral, Nó e Aprovação de
+  nós, lendo o PostgreSQL), *Ao vivo (MQTT)* (página Ao vivo, lendo direto do Mosquitto) e
+  *Firmware (OTA)* (página Firmware (OTA), pelo MQTT e pela rota `POST /ota/enviar`). Na ordem do menu:
 
 | Página | O que mostra | Requisito |
 | --- | --- | --- |
-| Ao vivo (MQTT) | saúde do gateway (serviço lora-ponte, enlace com o modem, canais, modem); um cartão por nó com sinótico (entradas, o nó com barras de sinal e analógicas, saídas a relé), botões das saídas no próprio cartão com confirmação, online/offline, RSSI, SNR, perda e situação de aprovação; gráfico de RSSI de 30 min; comandos recentes; avisos de queda, de nó aguardando aprovação e de nó que não chegou ao banco | RF13, RF14, RF17, RNF01 |
+| Ao vivo | saúde do gateway (serviço lora-ponte, enlace com o modem, canais, modem); um cartão por nó com sinótico (entradas, o nó com barras de sinal e analógicas, saídas a relé), botões das saídas no próprio cartão com confirmação, online/offline, RSSI, SNR, perda e situação de aprovação; gráfico de RSSI de 30 min; comandos recentes; avisos de queda, de nó aguardando aprovação e de nó que não chegou ao banco | RF13, RF14, RF17, RNF01 |
+| Firmware (OTA) | versão de cada nó; atualizar o firmware de um nó; enviar um `.bin` novo para o Pi; *Firmwares no servidor* (listar e apagar); andamento ao vivo. Ver [`ota.md`](ota.md) | desafio OTA, V12 |
 | Visão geral | aviso de nós aguardando aprovação; estado de cada nó (online, último contato, RSSI) e diagnóstico de 24 h | RF13, RF17 |
-| Nó | escolha do nó; valores atuais de cada canal com nome e unidade; gráfico das analógicas na última hora | RF11, RF16 |
-| Firmware (OTA) | versão de cada nó; atualizar o firmware de um nó; enviar um `.bin` novo para o Pi; *Firmwares no servidor* (listar e apagar); andamento ao vivo. Ver [`ota.md`](ota.md) | desafio OTA |
+| Nó | escolha do nó; valores atuais de cada canal com nome e unidade; gráfico das analógicas na última hora (leitura sem valor não é desenhada como 0 V) | RF11, RF16 |
 | Aprovação de nós | nós novos detectados (primeiro e último contato, RSSI) com *Aprovar* / *Rejeitar*; nós já decididos com *Voltar para aguardando* | RNF10, RNF11 |
 
 As telas do banco, menos a de aprovação, mostram **só nós aprovados**. A *Ao vivo* mostra todo nó que
@@ -36,13 +37,19 @@ O exemplo é ponto de partida: pode mudar layout, textos, cores e reorganizar à
 ```bash
 cd gateway
 cp .env.example .env                 # só na primeira vez; preencher as senhas
+# só na primeira vez: criar mosquitto/passwd com bridge, nodered e dbwriter (gateway/mosquitto/README.md)
 docker compose up -d                 # Mosquitto, Node-RED, PostgreSQL, db-writer
 ```
 
 | Endereço | O que é |
 | --- | --- |
-| http://localhost:1880 | editor do Node-RED |
-| http://localhost:1880/dashboard | o dashboard |
+| http://localhost:1880 | editor do Node-RED (no Pi: usuário `admin`) |
+| http://localhost:1880/dashboard | o dashboard (no Pi: usuário `equipe`) |
+| https://raspberrypi.tail2cfa7b.ts.net/dashboard/ | o dashboard do Pi pela internet (Tailscale Funnel) |
+
+No Pi, o editor e o dashboard têm senha (hash no `settings.js` do volume do Node-RED, fora do git); a
+rota `POST /ota/enviar` usa o mesmo login do dashboard. Como ligar e trocar:
+[`gateway-raspberry-pi.md`, seção 9](gateway-raspberry-pi.md#9-acesso-pela-internet).
 
 Sem placas, use o simulador do `lora-ponte` (modem e nós virtuais `1111`, `1222`, `1333`), em dois
 terminais:
@@ -98,13 +105,13 @@ Todas as telas que leem o banco seguem o mesmo padrão:
 | Precisa de | Consulta |
 | --- | --- |
 | Lista de nós | `SELECT id, nome FROM no WHERE situacao = 'aprovado' ORDER BY id` |
-| Nós aguardando aprovação | `SELECT id, criado_em, visto_em, ultimo_rssi FROM no WHERE situacao = 'pendente'` |
-| Aprovar / rejeitar | `UPDATE no SET situacao = $3, decidido_em = now() WHERE gateway_id = $1 AND id = $2` |
+| Nós e situação (o flow separa pendentes e decididos) | `SELECT id, situacao, criado_em, visto_em, ultimo_rssi, decidido_em FROM no ORDER BY id` |
+| Aprovar / rejeitar / voltar para aguardando | `UPDATE no SET situacao = $3, decidido_em = now() WHERE gateway_id = $1 AND id = $2 AND situacao <> $3 RETURNING id` (sem linha devolvida = "já estava") |
 | Estado de cada nó | `SELECT * FROM v_estado_no` |
 | Canais de um nó (nome, unidade, valor atual) | `SELECT * FROM v_estado_canal WHERE no_id = $1` |
 | Histórico de um nó | `SELECT ts, nome, valor, unidade FROM v_leitura WHERE no_id = $1 AND ts > now() - interval '1 hour'` |
-| Saídas que podem ser comandadas | `SELECT canal, nome FROM canal WHERE no_id = $1 AND escrita` (`do1` → tópico `cmd/do/1`) |
-| Últimos comandos e confirmações | `SELECT ts, cmd_id, resultado, tentativas FROM comando_ack WHERE no_id = $1 ORDER BY ts DESC LIMIT 10` |
+| Saídas que podem ser comandadas (referência; a Ao vivo comanda DO1/DO2 pelo MQTT) | `SELECT canal, nome FROM canal WHERE no_id = $1 AND escrita` (`do1` → tópico `cmd/do/1`) |
+| Últimos comandos e confirmações (referência; a Ao vivo lê `cmd/ack` do MQTT) | `SELECT ts, cmd_id, resultado, tentativas FROM comando_ack WHERE no_id = $1 ORDER BY ts DESC LIMIT 10` |
 | Diagnóstico | `SELECT * FROM v_diagnostico_no` |
 
 Precisa de algo que não está aqui? Peça ao Lucas uma view nova em vez de escrever um SQL grande no
@@ -118,7 +125,8 @@ flow: fica testada no banco e documentada.
 | cadastro: nomes, unidades, escalas | enviar comando (`cmd`) e receber a confirmação (`cmd/ack`) |
 | diagnóstico de períodos (24 h) | alarme instantâneo de nó offline (`status` retido) |
 
-As telas do banco atualizam a cada 5 s. A página *Ao vivo* assina `idc/#` e atualiza na hora; o
+As telas do banco atualizam em intervalos de 5 s (estado, canais, aprovação), 15 s (gráfico) e 30 s
+(diagnóstico e lista de nós). A página *Ao vivo* assina `idc/#` e atualiza na hora; o
 Node-RED **não grava nada** no banco por ela (quem grava continua sendo o db-writer). Como funciona:
 
 - A function *estado ao vivo* guarda o último estado de cada nó e do gateway (os tópicos de estado são
@@ -140,11 +148,13 @@ Node-RED **não grava nada** no banco por ela (quem grava continua sendo o db-wr
 | Requisito | Situação | Próximo passo |
 | --- | --- | --- |
 | RF11 painel por nó gerado pelo cadastro | exemplo pronto (página Nó) | ajustar visual; ex.: indicadores em vez de tabela |
-| RF12 editar nome, descrição e unidade | **retirado do dashboard** (decisão de 19/11: cadastro não fica na mão do usuário) | só por SQL do administrador; nós novos entram por aprovação |
+| RF12 editar nome, descrição e unidade | **retirado do dashboard** (decisão 15 de [`decisoes-tecnicas.md`](decisoes-tecnicas.md): cadastro não fica na mão do usuário) | só por SQL do administrador; nós novos entram por aprovação |
 | RF13 estado, RSSI e último contato | pronto: Visão geral (banco) e Ao vivo (MQTT, offline em vermelho) | ajustar visual |
 | RF14 escrever saídas com confirmação | pronto (página Ao vivo): botões no cartão do nó, só mudam com o STATUS do nó + `cmd/ack` | conferir na bancada com o nó real |
 | RF16 gráfico de tendência | exemplo pronto (página Nó, 1 h) | escolher período (1 h, 24 h) e canais |
-| RF17 diagnósticos | pronto: 24 h pelo banco; enlace com o modem e perda por nó ao vivo | — |
+| RF17 diagnósticos | pronto: 24 h pelo banco; enlace com o modem e perda por nó ao vivo; AI sem leitura aparece como "—" | falta o motivo do reset do nó (o firmware ainda não manda) |
+| Desafio OTA / V12 | pronto: página Firmware (OTA), demonstrada na placa | registrar a evidência em `docs/evidencias/` |
+| Acesso remoto | pronto: Tailscale Funnel com senha no editor e no dashboard | — |
 | RNF01 / V07 latência até 2 s | página Ao vivo atualiza na chegada da mensagem | medir na bancada |
 
 ## Regras combinadas

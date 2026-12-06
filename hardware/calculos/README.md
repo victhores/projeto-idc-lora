@@ -22,11 +22,14 @@ Quedas: Vz = 8,2 V, LED amarelo ≈ 2,0 V, LED do PC817 ≈ 1,2 V. Soma = 11,4 V
 Potência no resistor a 24 V: 12,6² / 2200 = 72 mW. Resistor de 1/4 W tem folga de 3×.
 Potência no zener: 8,2 V × 5,7 mA = 47 mW (1N4738A é de 1 W).
 
-Lado lógico: pull-up de 10 kΩ para 3,3 V pede 3,3 / 10k = 0,33 mA para puxar o GPIO para 0.
-Com CTR mínimo de 50 % do PC817, basta 0,66 mA no LED, o que acontece a partir de ~13 V.
-Por isso a entrada liga com certeza a 15 V (norma IEC 61131-2 tipo 1).
+Lado lógico (rev A): pull-up interno do ESP32 (`INPUT_PULLUP`, ~45 kΩ típico; os pull-ups externos de
+10 kΩ R21–R24 ficaram fora da placa). Puxar o GPIO para 0 pede 3,3 / 45k ≈ 0,07 mA; com CTR mínimo de
+50 % do PC817, bastam ~0,15 mA no LED, o que acontece logo acima do limiar do zener (~11,7 V). Com o
+pull-up externo de 10 kΩ seriam 0,66 mA no LED, a partir de ~13 V. Nos dois casos a entrada fica desligada
+abaixo de 11 V e liga com certeza a 15 V (norma IEC 61131-2 tipo 1).
 
-Filtro: 10 kΩ × 10 nF = 0,1 ms. Tira ruído rápido sem atrasar a leitura (V07 pede ≤ 2 s).
+Filtro: ~45 kΩ × 10 nF ≈ 0,45 ms (0,1 ms com 10 kΩ). Tira ruído rápido sem atrasar a leitura (V07 pede ≤ 2 s);
+o firmware ainda faz debounce de 30 ms.
 
 ## 2. Saída a relé (Q1/Q2, K1/K2)
 
@@ -51,8 +54,9 @@ Resolução: 4,096 V / 32768 = 125 µV no ADC, ou 0,4 mV na entrada de 0–10 V.
 Carga do ADS1115 sobre o divisor: impedância de entrada ≥ 6 MΩ, contra 6,9 kΩ do divisor →
 erro de ~0,1 %, que a calibração remove.
 
-Tolerância: resistores de 1 % dão até ~1,4 % de erro de ganho. A meta do V04 (≤ 1 %) se
-cumpre com calibração de 2 pontos (0 V e 10 V) gravada na NVS.
+Tolerância: resistores de 1 % dão até ~1,4 % de erro de ganho. A meta do V04 (≤ 1 %) pede
+calibração de 2 pontos (0 V e 10 V). **Ainda não implementada:** o firmware usa o fator teórico
+fixo `AI_FATOR = 3,2` (`firmware/no-gateway/lib/protocolo/pinos.h`).
 
 Proteção: com 24 V ligados por engano, (24 − 3,3 − 0,7) / 22 kΩ ≈ 0,9 mA vão pelo 1N4148
 para o 3V3. O ADS1115 suporta até 10 mA nas entradas.
@@ -63,6 +67,8 @@ Filtro: 6,9 kΩ (Thévenin do divisor) × 100 nF → corte em 230 Hz.
 
     Vadc = V24 × 10 / (100 + 10) = V24 / 11
     24 V → 2,18 V;  30 V → 2,73 V
+
+Previsto para o diagnóstico (RF17); o firmware ainda não lê este canal (A2).
 
 ## 5. Fonte e consumo
 

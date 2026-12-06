@@ -6,7 +6,8 @@ Node-RED, o db-writer (que grava no banco) e qualquer outro cliente só precisam
 - Prefixo: `idc/<gw>/`, com `<gw>` = `GATEWAY_ID` (padrão `gw1`).
 - `<id>` = `nodeId` do nó (16 bits do MAC) em **hexadecimal maiúsculo com 4 dígitos**, igual à tela
   do nó. Ex.: `1A2B`.
-- Payloads em JSON (UTF-8), QoS 1. `ts` = horário do Pi no recebimento (ISO 8601).
+- Payloads em JSON (UTF-8), QoS 1, com duas exceções: `gateway/ota/enviar/<arquivo>` leva os bytes do
+  `.bin`, e `cmd/do/<n>` aceita texto puro. `ts` = horário do Pi no recebimento (ISO 8601).
 
 | Tópico | Direção | Retido | Conteúdo |
 | --- | --- | --- | --- |
@@ -14,11 +15,11 @@ Node-RED, o db-writer (que grava no banco) e qualquer outro cliente só precisam
 | `idc/<gw>/node/<id>/status` | Pi → clientes | sim | `{"online": true/false, "fw": "1.1.0", "ts": ...}` (`fw` depois do 1º INFO do nó) |
 | `idc/<gw>/node/<id>/diag` | Pi → clientes | sim | Contadores do nó, a cada 60 s |
 | `idc/<gw>/node/<id>/cmd` | clientes → Pi | não | Comando de DO em JSON |
-| `idc/<gw>/node/<id>/cmd/do/<n>` | clientes → Pi | não | Uma saída só (`n` = 1, 2): payload `1`/`0`/`true`/`false`/`"on"`/`"off"` |
+| `idc/<gw>/node/<id>/cmd/do/<n>` | clientes → Pi | não | Uma saída só (`n` = 1, 2): payload `1`/`0`, `true`/`false`, `on`/`off`, `liga`/`desliga` ou `{"valor": 1, "id": ...}` |
 | `idc/<gw>/node/<id>/cmd/ack` | Pi → clientes | não | Resultado do comando |
 | `idc/<gw>/node/<id>/info` | Pi → clientes | sim | Versão do firmware do nó e último evento de OTA ([ota.md](ota.md)) |
 | `idc/<gw>/node/<id>/ota` | clientes → Pi | não | Pede a OTA: `{"arquivo": "no-1.2.0.bin", "id": ...}` |
-| `idc/<gw>/node/<id>/ota/estado` | Pi → clientes | sim | Andamento da OTA |
+| `idc/<gw>/node/<id>/ota/estado` | Pi → clientes | sim (menos `recusada`) | Andamento da OTA |
 | `idc/<gw>/gateway/ota/firmwares` | Pi → clientes | sim | Arquivos `.bin` disponíveis em `OTA_DIR` |
 | `idc/<gw>/gateway/ota/enviar/<arquivo>` | painel → Pi | não | O próprio `firmware.bin` (bytes); o Pi confere e grava em `OTA_DIR` |
 | `idc/<gw>/gateway/ota/apagar/<arquivo>` | painel → Pi | não | Apaga o `.bin` de `OTA_DIR` (recusa se estiver numa OTA em andamento) |
@@ -80,6 +81,6 @@ Publicado na hora quando muda, e a cada 10 s.
 ```
 
 - `canal_ativo`: por onde o Pi está transmitindo (o 1º canal ok de `LORA_CANAIS`).
-- `modem`: contadores do último `$HB` do modem (`rx_descartados` = quadros de outra rede ou com CRC
-  errado; `motivo_reset` 6 = watchdog).
+- `modem`: contadores do último `$HB` do modem (`rx_descartados` = quadros de outra rede, com CRC
+  errado, maiores que 255 bytes ou com a fila do modem cheia; `motivo_reset` 6 = watchdog).
 - `tx_sem_canal`: quadros (ACK/comando) que não saíram porque não havia enlace.
