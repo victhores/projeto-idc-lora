@@ -78,5 +78,5 @@ Roteiros e resultados: [`testes/README.md`](testes/README.md).
 | V09 | Desligar um nó | Offline em ≤ 3 períodos; volta sozinho | sem registro |
 | V10 | Cortar energia / Wi-Fi | Recupera sem intervenção | sem registro |
 | V11 | 1 h de histórico | Sem lacunas fora dos períodos offline | testado com o simulador; falta com placas |
-| V12 | OTA | Versão nova no `status` | feito: demonstrado na placa em 04/12/2026 (nó 744A, pela `IDC-OTA`); falta registrar uma atualização concluída pela internet e guardar o vídeo em `docs/evidencias/` |
+| V12 | OTA | Versão nova no `status` | feito: demonstrado na placa pela `IDC-OTA` (04/12/2026, nó 744A) e pela internet, com Wi-Fi / hotspot do celular (06/12/2026); falta guardar o vídeo em `docs/evidencias/` |
 | V13 | Modbus (F2) | Valor igual ao do CLP | não feito |

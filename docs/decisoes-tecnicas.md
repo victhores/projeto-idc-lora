@@ -286,6 +286,7 @@ tenta a reserva: a rede `IDC-OTA`, criada pelo próprio Pi (`http://10.42.0.1:80
   usam a mesma rede.
 - **HTTPS sem conferir o certificado:** quem garante a imagem é o SHA-256 que veio pelo LoRa.
 - **Regra a lembrar:** a rede usada numa OTA é a da versão que está rodando no nó.
+- **Validação:** atualização concluída pela internet em 06/12/2026 (V12).
 
 ## 20. Firmware enviado e gerenciado pelo painel (04/12/2026)
 
@@ -321,7 +322,6 @@ I²C 33/34). A montagem em protoboard continuou com os pinos antigos (DI 47/48/3
 | --- | --- | --- |
 | Evidências da apresentação | `docs/evidencias/` vazia: guardar o vídeo da OTA (V12) e prints dos demais testes | Equipe |
 | Testes V01–V11 | Sem resultado registrado em [`testes/README.md`](testes/README.md) | Equipe |
-| OTA pela internet | Download pelo `/fw` confirmado (HTTP 200); registrar uma atualização concluída por esse caminho | Bruno / Fábio |
 | Calibração das AI (`AI_FATOR` em `pinos.h`) | Fator teórico 3,2; a calibração de 2 pontos (meta de 1 %) não está no firmware | Victor |
 | Monitor do 24 V (AIN2) | Previsto na placa, mas o firmware não lê | Victor |
 | Diagnóstico (RF17) | Falta o motivo do reset do nó (erro de ADC já aparece como AI sem leitura) | Victor |
