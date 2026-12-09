@@ -32,3 +32,6 @@ Thumbs.db
 
 # Firmware: Wi-Fi do modem do gateway
 wifi_segredos.h
+
+# Entrega: o zip é gerado por entrega/gerar_pdf.py --zip
+entrega/*.zip

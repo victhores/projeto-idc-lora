@@ -23,7 +23,7 @@ com a lista de ligações (0 divergências).
 ## Diagrama de blocos
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph CAMPO["Lado de campo (24 V do painel)"]
         V24["Borne 24 V"]
         DIIN["Bornes DI1..DI4 + COM"]

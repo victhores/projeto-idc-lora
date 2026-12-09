@@ -146,7 +146,15 @@ tailscale funnel status                                           # / -> 1880 e 
 
 A **IDC-OTA** é um hotspot criado no próprio Pi (NetworkManager, conexão `Hotspot`, Pi em `10.42.0.1`).
 Ela prende o Wi-Fi do Pi, então não dá para ter a IDC-OTA e o hotspot do celular ao mesmo tempo no mesmo
-Wi-Fi. Fica como reserva: `sudo nmcli connection up Hotspot` liga, `down` desliga. Use quando o nó
+Wi-Fi. Fica como reserva: `sudo nmcli connection up Hotspot` liga, `down` desliga. Para criá-la (uma vez):
+
+```bash
+sudo nmcli dev wifi hotspot ifname wlan0 con-name Hotspot ssid IDC-OTA password "<senha>"
+sudo nmcli connection modify Hotspot connection.autoconnect no    # não liga sozinha no boot
+sudo nmcli connection down Hotspot
+```
+
+A senha é a `OTA_LOCAL_SENHA` do `wifi_segredos.h`. Use quando o nó
 ainda tem um firmware que só conhece a IDC-OTA, ou quando a internet falhar.
 
 ## Atualizar o Pi depois de um `git pull`
