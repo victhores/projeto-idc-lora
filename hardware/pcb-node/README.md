@@ -84,6 +84,8 @@ flowchart TB
 - **Monitor do 24 V:** divisor 100k/10k no canal A2 do ADS1115, previsto para o diagnóstico RF17. O
   firmware ainda não lê esse canal (só A0 e A1).
 - **Borne "24V AUX":** 24 V já protegido, para alimentar sensores ou o COM dos relés.
+- **Na placa montada para a demo** U1, D1, D2, D3 e F1 não foram montados e a placa é alimentada
+  com 5 V externos. Ver [Montagem de demonstração](#montagem-de-demonstração-adaptações-por-falta-de-componentes).
 
 ### 2. Heltec V3, I2C e expansão
 - O Heltec encaixa em duas barras fêmeas 1x18. Assim ele sai da placa para gravar ou trocar.
@@ -278,10 +280,74 @@ Heltec e um borne em cima do papel.
 - `tools/plano_terra.py`: plano de GND em B.Cu com as áreas sem cobre.
 - Depois de mexer à mão no KiCad, o `.kicad_pcb` passa a ser a fonte.
 
+## Montagem de demonstração: adaptações por falta de componentes
+
+A placa rev A montada para a apresentação (04/12/2026) **não é idêntica ao projeto**. Os itens
+abaixo não chegaram a tempo e a placa foi adaptada para funcionar sem eles. O esquemático, o
+layout e a BOM continuam descrevendo a placa completa; esta seção registra só o que mudou na
+montagem.
+
+### Componentes que ficaram de fora
+
+| Ref. | Componente | Função no projeto | O que foi feito |
+| --- | --- | --- | --- |
+| U1 | Regulador chaveado K7805-1000R3 (SIP-3) | 24 V → 5 V | Não montado. A placa recebe 5 V prontos de uma fonte externa. |
+| D3 | Schottky 1N5819 | Leva o +5V ao pino 5V do Heltec e bloqueia retorno para a USB | Substituído por um **fio** (pad 1 `+5V_HELTEC` ↔ pad 2 `+5V`). |
+| D1 | Schottky 1N5822 | Proteção contra inversão de polaridade | Não montado (fio no lugar só na opção B, abaixo). |
+| D2 | TVS P6KE33CA | Proteção contra surtos | Não montado. |
+| F1 | PTC 0,75 A 60 V | Proteção contra curto | Não montado (fio no lugar só na opção B, abaixo). |
+| H1–H4 | Parafuso M3 + espaçador | Fixação na caixa | Não chegaram: parafuso direto nos pinos da base da caixa ou espaçadores impressos. |
+
+Já previsto no projeto, e não é adaptação: os pull-ups R21–R24 das entradas digitais não são
+montados, porque o firmware usa o pull-up interno (`INPUT_PULLUP`).
+
+### Como a placa é alimentada
+
+**Opção A (a usada na demo): 5 V direto no trilho +5V.**
+- Fonte externa **regulada de 5 V, 1 A ou mais** (Heltec + 2 relés ≈ 300 mA; pico de Wi-Fi na OTA ≈ 400 mA a mais).
+- **+5 V no pad 3 do U1** e **GND no pad 2 do U1**. Os pads do C3 (47 µF) estão nas mesmas
+  redes (+5V e GND) e também servem.
+- **Fio no lugar do D3**, senão os 5 V não chegam ao pino 5V do Heltec.
+- U1, D1, D2 e F1 ficam vazios. **Não ligar nada no borne J1 (ENTRADA 24 V)** nessa opção: sem
+  o U1, o que entra ali não chega ao +5V.
+
+**Opção B (alternativa): 5 V pelo borne J1.** Só se for mais prático usar o borne de entrada.
+- Fio no lugar do **F1** e fio no lugar do **D1**.
+- Fio entre o **pad 1 e o pad 3 do U1** (liga a rede `+24V` direto ao `+5V`).
+- Fio no lugar do **D3**, como na opção A.
+- Ligar **somente 5 V** no J1, conferindo o + e o −. Não há proteção nenhuma: sem o D1, ligar
+  invertido queima a placa; e como `+24V` e `+5V` viram a mesma rede, **24 V nesse borne
+  queimam o Heltec, o ADS1115 e os relés**.
+- Nessa opção o borne "24V AUX" (J2) e os jumpers JP2/JP3 na posição 24V passam a entregar 5 V.
+
+### Cuidados (valem para as duas opções)
+- **Nunca ligar a USB do Heltec e a fonte externa ao mesmo tempo.** Com o fio no lugar do D3,
+  as duas fontes ficam em paralelo e a fonte pode mandar corrente para a USB do PC. Para gravar
+  o firmware ou usar o monitor serial, desligue a fonte e use só a USB.
+- **Relés:** usar como contato seco, sem shunt nos JP2/JP3. O modo "24V" depende de ter 24 V na
+  placa, o que não existe nessa montagem.
+- **Entradas digitais:** continuam precisando de **12 a 24 V** entre DIx e COM. 5 V não passam
+  do zener de 8,2 V (a entrada só liga acima de ~11 V). O lado de campo é isolado, então essa
+  tensão pode vir de outra fonte.
+- **Monitor do 24 V (A2 do ADS1115):** lê 0 V na opção A e ~5 V na opção B. É o esperado (e o
+  firmware atual não usa essa leitura).
+- **Entradas analógicas, LoRa, OLED e OTA:** funcionam normalmente; o ADS1115 é alimentado
+  pelos 3V3 do Heltec.
+
+### O que a montagem de demonstração perde
+- Não aceita 24 V de painel, que é a alimentação prevista no projeto.
+- Sem proteção contra inversão de polaridade, surto ou curto na alimentação.
+- Sem isolamento entre a USB e a fonte (o D3 virou fio).
+
+### Para voltar à placa completa
+Tirar os fios de D3 (e de F1, D1 e U1 1–3, se a opção B foi usada), desligar a fonte de 5 V dos
+pads do U1/C3 e montar U1, D1, D2, D3 e F1 conforme a BOM. Depois disso, alimentar só pelo J1
+com 12 a 24 V. Antes de ligar, medir que não há curto entre +24V, +5V e GND.
+
 ## Próximos passos
 1. ~~Revisar o esquemático e rodar o ERC~~ (0 erros em 26/11/2026; o `ERC.rpt` de 02/12/2026 registra 1 erro
    e 20 avisos, depois da troca de pinos: o erro é `pin_to_pin` entre `#FLG05` e o 3V3 do U2).
 2. ~~Medir o Heltec~~: fileiras a 22,86 mm (9 × 2,54), placa de 50 × 25,5 mm, pinos 1 do lado do USB.
 3. ~~Rotear a placa~~ (face simples + 8 jumpers; ver o `DRC.rpt` acima). Heltec com as barras na ordem do pinout oficial (02/12/2026).
 4. Fazer a PCB caseira e conferir continuidade e curtos (24 V, 5 V, GND) antes de soldar.
-5. Montar e testar por blocos: alimentação, DIs, relés, AIs (calibração de 2 pontos, ainda a implementar no firmware), teste completo.
+5. Montagem de demonstração feita sem U1, D1, D2, D3 e F1 (ver seção acima). Montar e testar por blocos: alimentação, DIs, relés, AIs (calibração de 2 pontos, ainda a implementar no firmware), teste completo.
