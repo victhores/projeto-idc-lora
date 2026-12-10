@@ -1,4 +1,4 @@
-"""Gera a documentação do projeto em PDF (um arquivo só) e o .zip da entrega.
+"""Gera a documentação do projeto em PDF (um arquivo só) e o .zip da entrega (só os .md + o PDF).
 
 Junta os .md do repositório na ordem de CAPITULOS, com capa e sumário, desenha os diagramas Mermaid,
 transforma os links entre documentos em links dentro do PDF e anexa os PDFs da placa e do banco.
@@ -7,7 +7,7 @@ Precisa de: Python 3.10+, `pip install markdown-it-py pygments pypdf`, Google Ch
 internet (o Mermaid vem do jsDelivr). Rodar da raiz do repositório:
 
     python entrega/gerar_pdf.py          # gera entrega/documentacao-projeto-idc-lora.pdf
-    python entrega/gerar_pdf.py --zip    # e também entrega/projeto-idc-lora.zip (código do último commit + PDF)
+    python entrega/gerar_pdf.py --zip    # e também entrega/documentacao-projeto-idc-lora.zip (os .md do último commit + PDF)
 
 Para incluir um documento novo, acrescente o caminho em CAPITULOS.
 """
@@ -35,7 +35,7 @@ from pypdf import PdfReader, PdfWriter
 
 RAIZ = Path(__file__).resolve().parent.parent
 SAIDA = RAIZ / "entrega" / "documentacao-projeto-idc-lora.pdf"
-ZIP = RAIZ / "entrega" / "projeto-idc-lora.zip"
+ZIP = RAIZ / "entrega" / "documentacao-projeto-idc-lora.zip"
 
 # (título da parte, [(arquivo .md, título no sumário)])
 CAPITULOS = [
@@ -325,17 +325,17 @@ def montar_html(paginas: dict[str, int]) -> tuple[str, list[str]]:
     <table>{equipe}</table>
   </div>
   <div class="rodape"><b>Repositório:</b> <a href="https://github.com/victhores/projeto-idc-lora">https://github.com/victhores/projeto-idc-lora</a>
-  (privado: o acesso é liberado pelo dono, @victhores). O mesmo conteúdo está no .zip da entrega.<br><br>
+  (privado: o acesso é liberado pelo dono, @victhores).<br><br>
   Gerado em {hoje} a partir do repositório (versão {html.escape(versao())}).<br>
-  Este PDF reúne os arquivos .md do repositório. Os caminhos citados (código, flows, esquemáticos) estão no
-  .zip entregue junto.</div>
+  Este PDF reúne os arquivos .md do repositório. Os caminhos citados (código, flows, esquemáticos) são
+  do repositório acima.</div>
 </div>"""
     leia = """
 <section class="leia">
 <h2 class="titulo-doc">Como ler este documento</h2>
 <p>Cada capítulo é um arquivo <code>.md</code> do repositório, na ordem em que faz sentido ler. Os links
 entre capítulos funcionam dentro do PDF. Quando o texto cita um arquivo de código, um flow ou um projeto do
-KiCad, o caminho é relativo à raiz do repositório, que está no <code>.zip</code> da entrega.</p>
+KiCad, o caminho é relativo à raiz do repositório no GitHub (endereço na capa).</p>
 <ul>
 <li><b>Para entender o projeto:</b> capítulos 1 a 4 (o que o sistema faz, requisitos, arquitetura e o porquê
 de cada escolha).</li>
@@ -462,17 +462,17 @@ def gerar(zipar: bool) -> None:
     print(f"PDF: {SAIDA.relative_to(RAIZ)} ({len(PdfReader(str(SAIDA)).pages)} páginas)")
 
     if zipar:
-        bruto = ZIP.with_suffix(".tmp.zip")
-        subprocess.run(["git", "archive", "--format=zip", "--prefix=projeto-idc-lora/", "-o", str(bruto), "HEAD"],
-                       cwd=RAIZ, check=True)
-        with zipfile.ZipFile(bruto) as origem, zipfile.ZipFile(ZIP, "w", zipfile.ZIP_DEFLATED) as destino:
-            for item in origem.infolist():
-                if item.filename.endswith(SAIDA.name):
-                    continue
-                destino.writestr(item, origem.read(item))
-            destino.write(SAIDA, f"projeto-idc-lora/{SAIDA.name}")
-        bruto.unlink()
-        print(f"ZIP: {ZIP.relative_to(RAIZ)} (código do commit {versao().split()[0]} + PDF)")
+        # só os .md do último commit (mesma estrutura de pastas) + o PDF na raiz
+        mds = subprocess.run(["git", "ls-files", "*.md"], cwd=RAIZ, capture_output=True, text=True,
+                             check=True).stdout.split()
+        pasta = "documentacao-projeto-idc-lora"
+        with zipfile.ZipFile(ZIP, "w", zipfile.ZIP_DEFLATED) as destino:
+            destino.write(SAIDA, f"{pasta}/{SAIDA.name}")
+            for md in mds:
+                conteudo = subprocess.run(["git", "show", f"HEAD:{md}"], cwd=RAIZ, capture_output=True,
+                                          check=True).stdout
+                destino.writestr(f"{pasta}/{md}", conteudo)
+        print(f"ZIP: {ZIP.relative_to(RAIZ)} ({len(mds)} .md do commit {versao().split()[0]} + PDF)")
 
 
 if __name__ == "__main__":

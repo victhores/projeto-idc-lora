@@ -38,8 +38,8 @@ Campo ──fios──> Nó (Heltec V3 + placa-base) ──LoRa 916,8 MHz──>
 
 ## 2. Código e segredos
 
-O código completo está no arquivo `.zip` da entrega (ou no GitHub, repositório privado
-`victhores/projeto-idc-lora`, para quem tem acesso). Nenhuma senha está no repositório: cada uma fica num
+O código completo está no GitHub: <https://github.com/victhores/projeto-idc-lora> (repositório
+privado: o acesso é liberado pelo dono, @victhores). Nenhuma senha está no repositório: cada uma fica num
 arquivo que você cria a partir de um exemplo.
 
 | Arquivo a criar (fora do git) | Copiar de | O que leva |
@@ -90,7 +90,7 @@ Formato dos pacotes: [`protocolo-lora.md`](protocolo-lora.md). Linhas entre mode
 Siga o [guia do gateway](gateway-raspberry-pi.md) nesta ordem:
 
 1. **Sistema** (seção 4.1): Raspberry Pi OS pelo Raspberry Pi Imager, com usuário, Wi-Fi e SSH. Copie o
-   código para o Pi (descompacte o `.zip` ou use `git clone`).
+   código para o Pi com `git clone`.
 2. **Fiação Heltec ↔ Pi** (seção 2): pino 8 (TXD) no 48 do Heltec, pino 10 (RXD) no 47, pino 6 no GND.
    Os dois são 3,3 V: ligação direta, sem conversor.
 3. **UART** (seção 4.2): `raspi-config` sem console na serial, `dtoverlay=disable-bt`, reiniciar e conferir
