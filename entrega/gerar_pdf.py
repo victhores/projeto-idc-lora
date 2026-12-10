@@ -324,7 +324,9 @@ def montar_html(paginas: dict[str, int]) -> tuple[str, list[str]]:
     gateway, banco de dados, painel, testes e roteiro de reprodução</div>
     <table>{equipe}</table>
   </div>
-  <div class="rodape">Gerado em {hoje} a partir do repositório (versão {html.escape(versao())}).<br>
+  <div class="rodape"><b>Repositório:</b> <a href="https://github.com/victhores/projeto-idc-lora">https://github.com/victhores/projeto-idc-lora</a>
+  (privado: o acesso é liberado pelo dono, @victhores). O mesmo conteúdo está no .zip da entrega.<br><br>
+  Gerado em {hoje} a partir do repositório (versão {html.escape(versao())}).<br>
   Este PDF reúne os arquivos .md do repositório. Os caminhos citados (código, flows, esquemáticos) estão no
   .zip entregue junto.</div>
 </div>"""

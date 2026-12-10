@@ -13,7 +13,7 @@ Campo ──fios──> Nó Heltec V3 (PCB) ──LoRa 916,8 MHz──> Heltec V
                                                                                                                   └──> db-writer ──> PostgreSQL ──┘
 ```
 
-A PCI é feita pela própria equipe. Arquitetura: [`docs/arquitetura.md`](docs/arquitetura.md); o porquê de
+Repositório: <https://github.com/victhores/projeto-idc-lora> (privado). A PCI é feita pela própria equipe. Arquitetura: [`docs/arquitetura.md`](docs/arquitetura.md); o porquê de
 cada escolha: [`docs/decisoes-tecnicas.md`](docs/decisoes-tecnicas.md).
 
 ## Equipe
