@@ -465,6 +465,7 @@ def gerar(zipar: bool) -> None:
         # só os .md do último commit (mesma estrutura de pastas) + o PDF na raiz
         mds = subprocess.run(["git", "ls-files", "*.md"], cwd=RAIZ, capture_output=True, text=True,
                              check=True).stdout.split()
+        mds = [m for m in mds if not m.startswith("entrega/")]  # instruções do gerador não vão para o professor
         pasta = "documentacao-projeto-idc-lora"
         with zipfile.ZipFile(ZIP, "w", zipfile.ZIP_DEFLATED) as destino:
             destino.write(SAIDA, f"{pasta}/{SAIDA.name}")
